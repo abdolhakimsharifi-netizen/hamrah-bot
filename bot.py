@@ -71,6 +71,7 @@ def init_db():
             country TEXT NOT NULL DEFAULT '',
             category TEXT NOT NULL DEFAULT '',
             city TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT 'worker',
             phone TEXT NOT NULL DEFAULT '',
             telegram_username TEXT NOT NULL DEFAULT '',
             resume TEXT NOT NULL DEFAULT '',
@@ -889,9 +890,23 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ==========================================
     if flow == "register_name":
         context.user_data["reg_name"] = text[:100]
-        context.user_data["flow"] = "register_language" # 👈 می‌رویم به مرحله زبان
+        context.user_data["flow"] = "register_role" # می‌رویم به مرحله انتخاب نقش
         
         await update.message.reply_text(
+            "لطفاً نوع کاربری خود را انتخاب کنید:",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("👷 من به دنبال کار هستم (کارجو)", callback_data="pick:role:worker")],
+                [InlineKeyboardButton("🏢 من به دنبال نیروی کار هستم (کارفرما)", callback_data="pick:role:employer")],
+            ])
+        )
+        return
+
+    if data.startswith("pick:role:"):
+        role = data.split(":")[2]
+        context.user_data["reg_role"] = role
+        context.user_data["flow"] = "register_language" 
+        
+        await q.message.reply_text(
             "لطفاً زبان مورد نظر خود را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
