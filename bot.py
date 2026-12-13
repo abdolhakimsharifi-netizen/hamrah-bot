@@ -794,41 +794,21 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         return
 
-    if context.args and context.args[0].startswith("portfolio_"):
-        try:
-            uid = int(context.args[0].split("_", 1)[1])
-        except (ValueError, IndexError):
-            await target.reply_text("لینک نامعتبر است.")
-            return
-        await show_portfolio(target, uid)
-        return
-
     context.user_data.clear()
     tg_uid = update.effective_user.id
     user = get_or_create_user(PLATFORM, tg_uid)
 
-    # اگر کاربر هنوز زبان انتخاب نکرده است
-    if not user or not user["language"]:
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
-            [InlineKeyboardButton("🇬🇧 English", callback_data="set_lang:en")],
-            [InlineKeyboardButton("🇸🇦 العربية", callback_data="set_lang:ar")],
-            [InlineKeyboardButton("🇹🇷 Türkçe", callback_data="set_lang:tr")],
-        ])
-        await target.reply_text(get_text("fa", "choose_language"), reply_markup=keyboard)
+    # اگر کاربر ثبت‌نام نکرده، مستقیم برود سراغ نام
+    if not user or not user["name"]:
+        context.user_data["flow"] = "register_name"
+        await target.reply_text(
+            "سلام! به «همراه» خوش آمدید. 🌱\nبرای شروع، نام و نام خانوادگی خود را بنویسید:"
+        )
         return
 
-    # اگر زبان قبلاً انتخاب شده بود
-    lang = user["language"]
+    # اگر کاربر قبلاً ثبت‌نام کرده بود، منوی اصلی را نشان بده
     keyboard = list(main_keyboard().inline_keyboard)
-    if not user["name"] or not user["country"] or not user["city"]:
-        keyboard.append([InlineKeyboardButton("📝 تکمیل پروفایل / ثبت‌نام", callback_data="register_profile")])
-
-    if user and user["name"]:
-        welcome = f"سلام {user['name']} عزیز! 🌱\nبه همراه خوش آمدی."
-    else:
-        welcome = get_text(lang, "welcome")
-
+    welcome = f"سلام {user['name']} عزیز! 🌱\nبه همراه خوش آمدی."
     await target.reply_text(welcome, reply_markup=InlineKeyboardMarkup(keyboard))
 
 
@@ -923,13 +903,21 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if flow == "register_city_search":
-        query = text[:80]
+        query = text.strip()
         matches = catalog_matches("cities", context.user_data.get("reg_country", ""), "", query)
-        if query not in matches:
-            matches.insert(0, query)
+        
+        # ۱. اگر کاربر دقیقاً همان شهر را تایپ کرده بود (مثلاً شیراز)
+        # آن را از لیست پیشنهادات حذف می‌کنیم تا دوبار نمایش داده نشود
+        if query in matches:
+            matches.remove(query)
+            
+        # ۲. متن تایپ شده کاربر را همیشه به عنوان گزینه اول اضافه می‌کنیم
+        matches.insert(0, query)
+        
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
-            "شهر مورد نظرت را از فهرست انتخاب کن:",
+            "شهر مورد نظر را از فهرست زیر انتخاب کنید:\n"
+            "اگر شهر شما در لیست نیست، گزینه اول (همان متن تایپ شده) را بزنید تا برای بررسی به ادمین ارسال شود:",
             reply_markup=choices_keyboard("city", matches),
         )
         return
@@ -1473,12 +1461,14 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         # --- بخش ملیت / مبدأ (سوال ۲) ---
     if data.startswith("pick:nationality:"):
-        nat = data.split(":")[1]
+        parts = data.split(":", 2)
+        nat = parts[2] if len(parts) > 2 else ""
+        
         context.user_data["reg_nationality"] = nat
         context.user_data["flow"] = "register_country"
         
         await q.message.reply_text(
-            get_text(user["language"], "residence"),
+            f"ملیت «{nat}» ثبت شد.\n\nکشور محل سکونت خود را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:country:ایران")],
                 [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:country:افغانستان")],
@@ -1737,10 +1727,16 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ---------- pick: country / category / city / specialty ----------
         # --- بخش کشور محل سکونت (سوال ۳) ---
     if data.startswith("pick:country:"):
-        country = data.split(":", 2)[2] # 👈 اینجا اصلاح شد (به جای 1، عدد 2 گذاشته شد)
+        parts = data.split(":", 2)
+        country = parts[2] if len(parts) > 2 else ""
+        
         context.user_data["reg_country"] = country
         context.user_data["flow"] = "register_city_search"
-        await q.message.reply_text(f"کشور «{country}» ثبت شد.\n\n{get_text(user['language'], 'city')}")
+        
+        await q.message.reply_text(
+            f"کشور «{country}» ثبت شد.\n\n"
+            f"نام شهر محل سکونت خود را بنویسید:"
+        )
         return
 
     if data.startswith("pick:category:"):
@@ -1955,15 +1951,15 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             lang = "fa"
         else:
-            await q.message.reply_text(get_text(lang, "lang_selected"))
+            await q.message.reply_text("زبان شما به فارسی تنظیم شد. ✅")
 
         with db_conn() as db:
             db.execute("UPDATE users SET language=? WHERE id=?", (lang, uid))
         
-        # 👈 بعد از انتخاب زبان، برو به مرحله ملیت
+        # رفتن به مرحله ملیت
         context.user_data["flow"] = "register_nationality"
         await q.message.reply_text(
-            get_text(lang, "origin"),
+            "لطفاً کشور مبدأ یا اصالت خانوادگی خود را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:nationality:ایران")],
                 [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:nationality:افغانستان")],
@@ -1973,7 +1969,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ])
         )
         return
-
     if data.startswith("adcat:"):
         idx = int(data.split(":")[1])
         cat = AD_CATEGORIES[idx]
