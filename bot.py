@@ -2087,7 +2087,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.message.reply_text(f"❌ خطا در ذخیره آگهی: {e}")
             return
 
-        if ADMIN_ID:
+                if ADMIN_ID:
             admin_text = (
                 f"📢 <b>آگهی جدید برای تأیید</b>\n\n"
                 f"🆔 <code>{ad_id}</code>\n"
