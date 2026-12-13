@@ -1469,8 +1469,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "ad_add_photo":
         context.user_data["flow"] = "ad_photo"
         await q.message.reply_text(
-            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):\n"
-            "اگر نمی‌خواهید عکس اضافه کنید، روی «رد کردن» بزنید.",
+            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup([[
                 InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
             ]])
@@ -2121,11 +2120,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "skip_ad_telegram":
         context.user_data["ad_telegram"] = ""
-        context.user_data["flow"] = "ad_photo"  # 👈 تغییر: رفتن به مرحله عکس
+        context.user_data["flow"] = "ad_photo"
         
         await q.message.reply_text(
-            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):\n"
-            "اگر نمی‌خواهید عکس اضافه کنید، روی «رد کردن» بزنید.",
+            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup([[
                 InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
             ]])
@@ -2135,16 +2133,16 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "use_my_ad_telegram":
         username = q.from_user.username
         context.user_data["ad_telegram"] = f"@{username}" if username else ""
-        context.user_data["flow"] = "ad_photo"  # 👈 تغییر: رفتن به مرحله عکس
+        context.user_data["flow"] = "ad_photo"
         
         await q.message.reply_text(
-            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):\n"
-            "اگر نمی‌خواهید عکس اضافه کنید، روی «رد کردن» بزنید.",
+            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup([[
                 InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
             ]])
         )
-        return
+        return 
+        
     if data == "confirm_ad":
         d = context.user_data
         ad_phone = (d.get("ad_phone", "") or "").strip()
