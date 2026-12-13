@@ -183,12 +183,18 @@ def init_db():
             city TEXT NOT NULL,
             contact_phone TEXT NOT NULL DEFAULT '',
             contact_telegram TEXT NOT NULL DEFAULT '',
-            photo_file_id TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS idx_ads_search
             ON ads(category, subcategory, city, status);
+
+        CREATE TABLE IF NOT EXISTS ad_photos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ad_id INTEGER NOT NULL REFERENCES ads(id) ON DELETE CASCADE,
+            file_id TEXT NOT NULL,
+            position INTEGER NOT NULL
+        );
 
         CREATE INDEX IF NOT EXISTS idx_users_city ON users(city);
         """)
@@ -2187,18 +2193,23 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         d = context.user_data
         ad_phone = (d.get("ad_phone", "") or "").strip()
         ad_telegram = (d.get("ad_telegram", "") or "").strip()
-        ad_photo_id = (d.get("ad_photo_id", "") or "").strip()
+        ad_photos = d.get("ad_photos", [])
         
         try:
             with db_conn() as db:
+                # ۱. ذخیره آگهی در جدول اصلی
                 cur = db.execute(
-                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, photo_file_id, status) VALUES(?,?,?,?,?,?,?,?,?,?,'pending')",
+                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
                     (uid, d.get("ad_category", "نامشخص"), d.get("ad_subcategory", "نامشخص"),
                      d.get("ad_title", "بدون عنوان"), d.get("ad_description", "بدون توضیحات"),
                      d.get("ad_price", "توافقی"), d.get("ad_city", "نامشخص"),
-                     ad_phone, ad_telegram, ad_photo_id),
+                     ad_phone, ad_telegram),
                 )
                 ad_id = cur.lastrowid
+                
+                # ۲. ذخیره عکس‌ها در جدول ad_photos
+                for pos, photo_id in enumerate(ad_photos, start=1):
+                    db.execute("INSERT INTO ad_photos(ad_id, file_id, position) VALUES(?,?,?)", (ad_id, photo_id, pos))
         except Exception as e:
             logger.exception("DB error saving ad: %s", e)
             await q.message.reply_text(f"❌ خطا در ذخیره آگهی: {e}")
@@ -2222,21 +2233,15 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("❌ رد آگهی", callback_data=f"reject_ad:{ad_id}"),
             ]])
             try:
-                if ad_photo_id:
-                    await context.bot.send_photo(
-                        chat_id=ADMIN_ID,
-                        photo=ad_photo_id,
-                        caption=admin_text,
-                        reply_markup=admin_kb,
-                        parse_mode="HTML"
-                    )
+                # اگر عکس داشت، اول عکس‌ها را به صورت آلبوم می‌فرستیم
+                if ad_photos:
+                    from telegram import InputMediaPhoto
+                    media_group = [InputMediaPhoto(media=p, caption=admin_text if i == 0 else "", parse_mode="HTML") for i, p in enumerate(ad_photos)]
+                    await context.bot.send_media_group(chat_id=ADMIN_ID, media=media_group)
+                    # سپس دکمه‌های تایید را جداگانه می‌فرستیم (چون روی آلبوم نمی‌شود دکمه گذاشت)
+                    await context.bot.send_message(chat_id=ADMIN_ID, text="آیا این آگهی را تأیید می‌کنید؟", reply_markup=admin_kb)
                 else:
-                    await context.bot.send_message(
-                        chat_id=ADMIN_ID,
-                        text=admin_text,
-                        reply_markup=admin_kb,
-                        parse_mode="HTML"
-                    )
+                    await context.bot.send_message(chat_id=ADMIN_ID, text=admin_text, reply_markup=admin_kb, parse_mode="HTML")
             except Exception:
                 logger.exception("Failed to send ad %s to admin", ad_id)
 
@@ -2396,10 +2401,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # ساخت کیبورد
             keyboard = []
             
-            # دکمه تماشای عکس‌ها به صورت تمام صفحه (اگر عکسی وجود داشت)
-            if photo_ids:
-                # این دکمه یک لینک است که کاربر را به پیام اول (عکس اول) می‌برد تا تمام‌صفحه شود
-                # چون تلگرام اجازه نمی‌دهد مستقیم گالری باز شود، از این روش استفاده می‌کنیم
+            # دکمه تماشای عکس‌ها به صورت تمام صفحه
+            if len(photo_ids) > 1:
                 keyboard.append([InlineKeyboardButton("🖼 مشاهده تمام صفحه عکس‌ها", callback_data=f"view_ad_photos:{ad_id}")])
                 
             # دکمه ارتباط با آگهی دهنده
@@ -2820,7 +2823,6 @@ def main():
     init_db()
     app = Application.builder().token(TOKEN).build()
     register_handlers(app)
-
     if WEBHOOK_URL:
         logger.info("Starting in WEBHOOK mode: %s", WEBHOOK_URL)
         kwargs = dict(
