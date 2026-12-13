@@ -2069,16 +2069,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "confirm_ad":
         d = context.user_data
-        if not user["name"]:
-            await q.message.reply_text(
-                "⚠️ برای ثبت آگهی، ابتدا باید پروفایل خود را تکمیل کنید.\n"
-                "لطفاً از منوی اصلی گزینه «تکمیل پروفایل / ثبت‌نام» را انتخاب کنید.",
-                reply_markup=main_keyboard(),
-            )
-            return
         ad_phone = (d.get("ad_phone", "") or "").strip()
         ad_telegram = (d.get("ad_telegram", "") or "").strip()
         try:
+            # ... ادامه کد ذخیره آگهی
             with db_conn() as db:
                 cur = db.execute(
                     "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
