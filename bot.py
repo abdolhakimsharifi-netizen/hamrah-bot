@@ -1499,7 +1499,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data.startswith("show_portfolio:"):
-    try:
+        try:
         target_uid = int(data.split(":", 1)[1])
     except (ValueError, IndexError):
         return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
