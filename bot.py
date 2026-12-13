@@ -1,4 +1,4 @@
-# bot.py — نسخه نهایی کامل با Webhook + چندپلتفرمی + جستجوی کارگر
+# bot.py — نسخه نهایی و اصلاح‌شده فنی
 import logging
 import os
 import io
@@ -66,6 +66,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT 'worker',
             nationality TEXT NOT NULL DEFAULT '',
             language TEXT NOT NULL DEFAULT 'fa',
             country TEXT NOT NULL DEFAULT '',
@@ -196,7 +197,10 @@ def init_db():
 def _seed_catalogs(db):
     cities = {
         "ایران": "تهران,مشهد,اصفهان,شیراز,تبریز,کرج,اهواز,قم,رشت,کرمانشاه,ارومیه,یزد,همدان,بندرعباس,قزوین,زنجان,سنندج,گرگان,ساری,کاشان,اراک,اردبیل,خرم‌آباد,بوشهر,کرمان,زاهدان,بیرجند,ایلام,شهرکرد,یاسوج,سمنان,بجنورد",
-        "افغانستان": "کابل,هرات,مزار شریف,قندهار,جلال‌آباد,کندز,غزنی,بامیان,فراه,لشکرگاه,تالقان,پلخمری,خوست,فیض‌آباد,چاریکار,زرنج,شبرغان,میمنه,نیلی,اسعدآباد"
+        "افغانستان": "کابل,هرات,مزار شریف,قندهار,جلال‌آباد,کندز,غزنی,بامیان,فراه,لشکرگاه,تالقان,پلخمری,خوست,فیض‌آباد,چاریکار,زرنج,شبرغان,میمنه,نیلی,اسعدآباد",
+        "تاجیکستان": "دوشنبه,خجند,کولاب,قرغان‌تپه,پنجکنت,ایستراوشان",
+        "پاکستان": "کراچی,لاهور,اسلام‌آباد,راولپندی,پیشاور,کویته,مولتان,حیدرآباد",
+        "عراق": "بغداد,بصره,موصل,اربیل,کرکوک,نجف,کربلا,سلیمانیه"
     }
     for country, names in cities.items():
         for name in names.split(","):
@@ -279,23 +283,6 @@ def get_specialties(user_id: int):
         ).fetchall()
     return [r["title"] for r in rows]
 
-
-def save_profile(user_id, name, country, city, category, specialties, phone,
-                 telegram_username, resume, phone_public=True, telegram_public=True, role="worker"):
-    specialties = specialties[:MAX_SPECIALTIES]
-    with db_conn() as db:
-        db.execute("""
-            UPDATE users SET name=?, role=?, country=?, city=?, category=?, phone=?,
-                telegram_username=?, resume=?, phone_public=?, telegram_public=?
-            WHERE id=?
-        """, (name, role, country, city, category, phone, telegram_username,
-              resume, int(phone_public), int(telegram_public), user_id))
-        db.execute("DELETE FROM specialties WHERE user_id=?", (user_id,))
-        for pos, title in enumerate(specialties, start=1):
-            db.execute(
-                "INSERT INTO specialties(user_id,title,position) VALUES(?,?,?)",
-                (user_id, title, pos),
-            )
 
 def save_profile(user_id, name, country, city, category, specialties, phone,
                  telegram_username, resume, phone_public=True, telegram_public=True, role="worker"):
@@ -571,13 +558,11 @@ def job_search_city_keyboard(cities):
     return InlineKeyboardMarkup(rows)
 
 
-# ⬇️⬇️⬇️ تغییر ۱: تابع جدید برای جستجوی کارگر ⬇️⬇️⬇️
 def worker_search_city_keyboard(cities):
     rows = []
     for i, c in enumerate(cities):
         rows.append([InlineKeyboardButton(c, callback_data=f"pick:workersearchcity:{i}")])
     return InlineKeyboardMarkup(rows)
-# ⬆️⬆️⬆️ پایان تغییر ۱ ⬆️⬆️⬆️
 
 
 def category_keyboard():
@@ -800,15 +785,25 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
             f"💼 مهارت‌ها: {'، '.join(specs) if specs else 'ثبت نشده'}"
         )
         await message.reply_text(body)
+        # ============================================================
+# قسمت ۳: توابع شروع، اتصال حساب و مدیریت متن
+# ============================================================
 
-
-# ---------- /start ----------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.message:
         target = update.message
     elif update.callback_query and update.callback_query.message:
         target = update.callback_query.message
     else:
+        return
+
+    if context.args and context.args[0].startswith("portfolio_"):
+        try:
+            uid = int(context.args[0].split("_", 1)[1])
+        except (ValueError, IndexError):
+            await target.reply_text("لینک نامعتبر است.")
+            return
+        await show_portfolio(target, uid)
         return
 
     context.user_data.clear()
@@ -826,7 +821,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await target.reply_text(welcome, reply_markup=InlineKeyboardMarkup(keyboard))
 
 
-# ---------- /link ----------
 async def link_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.message.reply_text(
@@ -847,7 +841,6 @@ async def link_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("✅ حساب تلگرام شما با موفقیت به حساب اصلی متصل شد!")
 
 
-# ---------- /link_from_other ----------
 async def link_from_other_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tg_uid = update.effective_user.id
     user = get_user_by_platform(PLATFORM, tg_uid)
@@ -863,9 +856,7 @@ async def link_from_other_command(update: Update, context: ContextTypes.DEFAULT_
         "⏱ این کد ۱۰ دقیقه اعتبار دارد و یک‌بارمصرف است.",
         parse_mode="HTML",
     )
-    # ============================================================
-# قسمت ۳: هندلرهای متن و عکس
-# ============================================================
+
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (update.message.text or "").strip()
@@ -899,12 +890,11 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ==========================================
-    # ۲. ثبت‌نام
+    # ۲. ثبت‌نام (مراحل)
     # ==========================================
     if flow == "register_name":
         context.user_data["reg_name"] = text[:100]
-        # دیگر نمی‌پرسیم کارجو یا کارفرما، چون از قبل مشخص شده
-        context.user_data["flow"] = "register_language" 
+        context.user_data["flow"] = "register_language"
         
         await update.message.reply_text(
             "لطفاً زبان مورد نظر خود را انتخاب کنید:",
@@ -916,15 +906,13 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ])
         )
         return
-    
+
     if flow == "register_city_search":
         query = text.strip()
         matches = catalog_matches("cities", context.user_data.get("reg_country", ""), "", query)
-        
         if query in matches:
             matches.remove(query)
         matches.insert(0, query)
-        
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
             "شهر مورد نظر را از فهرست زیر انتخاب کنید:",
@@ -941,11 +929,13 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
                 return
             context.user_data["flow"] = "register_phone"
+            buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_phone")]]
+            user_phone = user["phone"] if user and user["phone"] else ""
+            if user_phone:
+                buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
             await update.message.reply_text(
                 "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_phone")
-                ]]),
+                reply_markup=InlineKeyboardMarkup(buttons),
             )
             return
         matches = catalog_matches("specialties", "", "", query)
@@ -961,20 +951,15 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if flow == "register_phone":
         phone = text.replace(" ", "").replace("-", "")
         if not re.fullmatch(r"\+?\d{8,15}", phone):
-            # ساخت دکمه‌ها در صورت خطا
             buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_phone")]]
             user_phone = user["phone"] if user and user["phone"] else ""
             if user_phone:
-                buttons.append([InlineKeyboardButton(
-                    f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
-                
+                buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
             await update.message.reply_text(
                 "شماره موبایل معتبر وارد کن (فقط رقم، ۸ تا ۱۵ رقم) یا «مایل نیستم» را بزن.",
                 reply_markup=InlineKeyboardMarkup(buttons),
             )
             return
-        
-        # در صورت معتبر بودن شماره
         context.user_data["reg_phone"] = phone
         context.user_data["flow"] = "register_phone_visibility"
         await update.message.reply_text(
@@ -1018,7 +1003,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             d.get("reg_resume", ""),
             d.get("reg_phone_public", True),
             d.get("reg_telegram_public", True),
-            d.get("reg_role", "worker") # 👈 این خط اضافه شد
+            d.get("reg_role", "worker")
         )
         context.user_data.clear()
         await update.message.reply_text(
@@ -1126,10 +1111,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             matches.remove(query)
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "ad_city_confirm"
-        # ذخیره متن دستی برای استفاده در دکمه
         context.user_data["ad_city_manual"] = query
-        keyboard = [[InlineKeyboardButton(f"✏️ {query} (همین را ثبت کن)",
-                                          callback_data="adcity_manual")]]
+        keyboard = [[InlineKeyboardButton(f"✏️ {query} (همین را ثبت کن)", callback_data="adcity_manual")]]
         for i, city in enumerate(matches):
             keyboard.append([InlineKeyboardButton(city, callback_data=f"pick:adcity:{i}")])
         await update.message.reply_text(
@@ -1321,7 +1304,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ==========================================
-    # ۶. جستجوی شغل
+    # ۶. جستجوی شغل و کارگر
     # ==========================================
     if flow == "job_search_category":
         query = text[:80]
@@ -1370,9 +1353,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         return
 
-    # ==========================================
-    # ۷. جستجوی کارگر
-    # ==========================================
     if flow == "worker_search_specialty":
         query = text[:80]
         matches = catalog_matches("specialties", "", "", query)
@@ -1402,12 +1382,12 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["flow"] = "worker_search_city_confirm"
         await update.message.reply_text(
             "شهر موردنظرت را از فهرست انتخاب کن:",
-            reply_markup=worker_search_city_keyboard(matches),   # ← تغییر ۲
+            reply_markup=worker_search_city_keyboard(matches),
         )
         return
 
     # ==========================================
-    # ۸. نمونه‌کار
+    # ۷. نمونه‌کار
     # ==========================================
     if flow == "portfolio_caption":
         context.user_data["portfolio_caption"] = text[:300]
@@ -1424,7 +1404,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-# ---------- هندلر عکس ----------
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     flow = context.user_data.get("flow")
     if flow not in ("profile_photo", "portfolio_photo"):
@@ -1456,7 +1435,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.pop("flow", None)
     await update.message.reply_text("✅ نمونه‌کارت ثبت شد.", reply_markup=main_keyboard())
     # ============================================================
-# قسمت ۴: callbacks و main()
+# قسمت ۴: تابع callbacks و main
 # ============================================================
 
 async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1468,68 +1447,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = user["id"]
 
     if data == "ignore":
-        return
-
-        # --- بخش ملیت / مبدأ (سوال ۲) ---
-        # --- انتخاب ملیت (سوال ۲) ---
-    if data.startswith("pick:nationality:"):
-        parts = data.split(":", 2)
-        nat = parts[2] if len(parts) > 2 else ""
-        
-        context.user_data["reg_nationality"] = nat
-        context.user_data["flow"] = "register_country"
-        
-        await q.message.reply_text(
-            f"ملیت «{nat}» ثبت شد.\n\n"
-            f"کشور محل سکونت خود را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:country:ایران")],
-                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:country:افغانستان")],
-                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:country:تاجیکستان")],
-                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:country:پاکستان")],
-                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:country:عراق")],
-            ])
-        )
-        return
-
-    if data == "delete_profile_do":
-        with db_conn() as db:
-            db.execute("DELETE FROM users WHERE id=?", (uid,))
-        
-        # بستن جریان فعلی
-        context.user_data.clear()
-        
-        await q.message.reply_text(
-            "✅ پروفایل شما با موفقیت حذف شد.\n"
-            "برای ساخت پروفایل جدید، دستور /start را بزنید.",
-            reply_markup=None
-        )
-        return
-
-    if data == "delete_profile_confirm":
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("⚠️ بله، مطمئنم. پروفایلم را حذف کن", callback_data="delete_profile_do")],
-            [InlineKeyboardButton("❌ انصراف", callback_data="profile_edit")]
-        ])
-        await q.message.reply_text(
-            "آیا از حذف کامل پروفایل خود مطمئن هستید؟\n"
-            "با این کار تمام اطلاعات، تخصص‌ها و نمونه‌کارهای شما پاک می‌شود و قابل بازگشت نیست!",
-            reply_markup=keyboard
-        )
-        return
-
-    # --- انتخاب کشور محل سکونت (سوال ۳) ---
-    if data.startswith("pick:country:"):
-        parts = data.split(":", 2)
-        country = parts[2] if len(parts) > 2 else ""
-        
-        context.user_data["reg_country"] = country
-        context.user_data["flow"] = "register_city_search"
-        
-        await q.message.reply_text(
-            f"کشور «{country}» ثبت شد.\n\n"
-            f"نام شهر محل سکونت خود را بنویسید:"
-        )
         return
 
     # ---------- ناوبری ----------
@@ -1555,21 +1472,13 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if user and user["name"] and user["country"] and user["city"]:
             await q.message.reply_text("شما قبلاً پروفایل خود را تکمیل کرده‌اید.")
             return
-        
-        # اگر زبان انتخاب نشده، برو به مرحله زبان
-        if not user["language"]:
-            keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
-                [InlineKeyboardButton("🇬🇧 English", callback_data="set_lang:en")],
-                [InlineKeyboardButton("🇸🇦 العربية", callback_data="set_lang:ar")],
-                [InlineKeyboardButton("🇹🇷 Türkçe", callback_data="set_lang:tr")],
-            ])
-            await q.message.reply_text(get_text("fa", "choose_language"), reply_markup=keyboard)
-            return
-
         context.user_data.clear()
+        # اگر کاربر از قبل نقش نداشت، از طریق دکمه‌های اصلی تعیین می‌شود
+        # اما اگر مستقیم روی ثبت‌نام کلیک کرد، پیش‌فرض worker است.
+        if not context.user_data.get("reg_role"):
+            context.user_data["reg_role"] = "worker" 
         context.user_data["flow"] = "register_name"
-        await q.message.reply_text(get_text(user["language"], "welcome"))
+        await q.message.reply_text("برای ساخت پروفایل، نام و نام خانوادگی خود را بنویسید:")
         return
 
     if data == "my_profile":
@@ -1602,6 +1511,29 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "profile_add_sample":
         context.user_data["flow"] = "portfolio_caption"
         await q.message.reply_text("توضیح کوتاهی برای نمونه‌کارت بنویس:")
+        return
+
+    if data == "delete_profile_confirm":
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("⚠️ بله، مطمئنم. پروفایلم را حذف کن", callback_data="delete_profile_do")],
+            [InlineKeyboardButton("❌ انصراف", callback_data="profile_edit")]
+        ])
+        await q.message.reply_text(
+            "آیا از حذف کامل پروفایل خود مطمئن هستید؟\n"
+            "با این کار تمام اطلاعات، تخصص‌ها و نمونه‌کارهای شما پاک می‌شود و قابل بازگشت نیست!",
+            reply_markup=keyboard
+        )
+        return
+
+    if data == "delete_profile_do":
+        with db_conn() as db:
+            db.execute("DELETE FROM users WHERE id=?", (uid,))
+        context.user_data.clear()
+        await q.message.reply_text(
+            "✅ پروفایل شما با موفقیت حذف شد.\n"
+            "برای ساخت پروفایل جدید، دستور /start را بزنید.",
+            reply_markup=None
+        )
         return
 
     if data == "portfolio_manage":
@@ -1739,7 +1671,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # ---------- pick: editcity / editspecialty ----------
     if data.startswith("pick:editcity:") or data.startswith("pick:editspecialty:"):
         kind, raw_idx = data.split(":")[1:]
         idx = int(raw_idx)
@@ -1769,7 +1700,57 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_edit_menu(q.message)
         return
 
-    # ---------- pick: country / category / city / specialty ----------
+    # ---------- انتخاب زبان ----------
+    if data.startswith("set_lang:"):
+        lang = data.split(":")[1]
+        
+        if lang != "fa":
+            await q.message.reply_text(
+                "⏳ این زبان هنوز در دسترس نیست.\n"
+                "🌍 پشتیبانی از زبان‌های بیشتر به‌تدریج اضافه می‌شود.\n"
+                "در حال حاضر زبان شما روی فارسی تنظیم شد."
+            )
+            lang = "fa"
+        else:
+            await q.message.reply_text("زبان شما به فارسی تنظیم شد. ✅")
+
+        with db_conn() as db:
+            db.execute("UPDATE users SET language=? WHERE id=?", (lang, uid))
+        
+        context.user_data["flow"] = "register_nationality"
+        await q.message.reply_text(
+            "لطفاً کشور مبدأ یا اصالت خانوادگی خود را انتخاب کنید:",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:nationality:ایران")],
+                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:nationality:افغانستان")],
+                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:nationality:تاجیکستان")],
+                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:nationality:پاکستان")],
+                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:nationality:عراق")],
+            ])
+        )
+        return
+
+    # ---------- انتخاب ملیت ----------
+    if data.startswith("pick:nationality:"):
+        parts = data.split(":", 2)
+        nat = parts[2] if len(parts) > 2 else ""
+        
+        context.user_data["reg_nationality"] = nat
+        context.user_data["flow"] = "register_country"
+        
+        await q.message.reply_text(
+            f"ملیت «{nat}» ثبت شد.\n\nکشور محل سکونت خود را انتخاب کنید:",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:country:ایران")],
+                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:country:افغانستان")],
+                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:country:تاجیکستان")],
+                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:country:پاکستان")],
+                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:country:عراق")],
+            ])
+        )
+        return
+
+    # ---------- انتخاب کشور ----------
     if data.startswith("pick:country:"):
         parts = data.split(":", 2)
         country = parts[2] if len(parts) > 2 else ""
@@ -1782,15 +1763,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"نام شهر محل سکونت خود را بنویسید:"
         )
         return
-    if data.startswith("pick:category:"):
-        idx = int(data.split(":")[2])
-        chosen = CATEGORIES[idx]
-        context.user_data["reg_category"] = chosen
-        context.user_data["reg_specialties"] = []
-        context.user_data["flow"] = "register_specialty_search"
-        await q.message.reply_text(f"دسته «{chosen}» انتخاب شد.\n\nشغل یا تخصص خود را بنویسید:")
-        return
 
+    # ---------- انتخاب شهر ----------
     if data.startswith("pick:city:"):
         idx = int(data.split(":")[2])
         values = context.user_data.get("last_choices", [])
@@ -1800,7 +1774,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         country = context.user_data.get("reg_country", "")
         context.user_data["reg_city"] = chosen
         
-        # بررسی اینکه شهر در دیتابیس هست یا نه
         with db_conn() as db:
             exists = db.execute(
                 "SELECT 1 FROM catalog_cities WHERE country=? AND name=?",
@@ -1808,7 +1781,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ).fetchone()
         
         if not exists:
-            # ارسال به ادمین برای تایید
             with db_conn() as db:
                 cur = db.execute(
                     "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
@@ -1816,24 +1788,42 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
                 req_id = cur.lastrowid
             if ADMIN_ID:
-                await context.bot.send_message(
-                    ADMIN_ID,
-                    f"درخواست افزودن city: {chosen}\nشناسه درخواست: {req_id}",
-                    reply_markup=InlineKeyboardMarkup([[
-                        InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{req_id}")
-                    ]]),
-                )
+                try:
+                    await context.bot.send_message(
+                        ADMIN_ID,
+                        f"درخواست افزودن شهر: {chosen}\nشناسه درخواست: {req_id}",
+                        reply_markup=InlineKeyboardMarkup([[
+                            InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{req_id}")
+                        ]]),
+                    )
+                except Exception:
+                    logger.exception("admin notify failed")
         
         context.user_data.pop("last_choices", None)
         context.user_data["reg_specialties"] = []
-        context.user_data["flow"] = "register_specialty_search"
         
-        await q.message.reply_text(
-            f"شهر «{chosen}» ثبت شد.\n\n"
-            "شغل یا تخصص خود را بنویسید:"
-        )
+        role = context.user_data.get("reg_role", "worker")
+        
+        if role == "employer":
+            context.user_data["flow"] = "register_phone"
+            buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_phone")]]
+            user_phone = user["phone"] if user and user["phone"] else ""
+            if user_phone:
+                buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
+            await q.message.reply_text(
+                f"شهر «{chosen}» ثبت شد.\n\n"
+                "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
+                reply_markup=InlineKeyboardMarkup(buttons),
+            )
+        else:
+            context.user_data["flow"] = "register_specialty_search"
+            await q.message.reply_text(
+                f"شهر «{chosen}» ثبت شد.\n\n"
+                "شغل یا تخصص خود را بنویسید:"
+            )
         return
 
+    # ---------- انتخاب تخصص ----------
     if data.startswith("pick:specialty:"):
         idx = int(data.split(":")[2])
         values = context.user_data.get("last_choices", [])
@@ -1850,20 +1840,17 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not exists:
             with db_conn() as db:
                 cur = db.execute(
-                    "INSERT INTO catalog_requests(user_id,kind,country,category,value) "
-                    "VALUES(?,?,?,?,?)",
-                    (uid, "specialty", "",
-                     context.user_data.get("reg_category", "عمومی"), chosen),
+                    "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
+                    (uid, "specialty", "", context.user_data.get("reg_category", "عمومی"), chosen),
                 )
                 req_id = cur.lastrowid
             if ADMIN_ID:
                 try:
                     await context.bot.send_message(
                         ADMIN_ID,
-                        f"درخواست افزودن specialty: {chosen}\nشناسه: {req_id}",
+                        f"درخواست افزودن تخصص: {chosen}\nشناسه: {req_id}",
                         reply_markup=InlineKeyboardMarkup([[
-                            InlineKeyboardButton("✅ تأیید",
-                                                  callback_data=f"approve_catalog:{req_id}")
+                            InlineKeyboardButton("✅ تأیید", callback_data=f"approve_catalog:{req_id}")
                         ]]),
                     )
                 except Exception:
@@ -1872,8 +1859,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"✅ تخصص «{chosen}» اضافه شد.\n\n"
             "تخصص دیگری بنویسید یا دکمه پایان را بزنید:",
             reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("✅ پایان ثبت مهارت‌ها",
-                                      callback_data="finish_specialties")
+                InlineKeyboardButton("✅ پایان ثبت مهارت‌ها", callback_data="finish_specialties")
             ]]),
         )
         context.user_data["flow"] = "register_specialty_search"
@@ -1886,32 +1872,12 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         context.user_data.pop("last_choices", None)
         context.user_data["flow"] = "register_phone"
-        
-        # 👇 این بخش تغییر کرد 👇
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_phone")]]
         user_phone = user["phone"] if user and user["phone"] else ""
         if user_phone:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
-        
+            buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
         await q.message.reply_text(
             "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
-        return
-    
-    if data == "skip_reg_phone":
-        context.user_data["reg_phone"] = ""
-        context.user_data["reg_phone_public"] = 1
-        context.user_data["flow"] = "register_telegram"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_telegram")]]
-        if q.from_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{q.from_user.username}",
-                callback_data="use_my_reg_telegram",
-            )])
-        await q.message.reply_text(
-            "آیدی تلگرام خود را وارد کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
@@ -1925,6 +1891,22 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("🌐 عمومی", callback_data="privacy:phone:1"),
                 InlineKeyboardButton("🔒 مخفی", callback_data="privacy:phone:0"),
             ]]),
+        )
+        return
+
+    if data == "skip_reg_phone":
+        context.user_data["reg_phone"] = ""
+        context.user_data["reg_phone_public"] = 1
+        context.user_data["flow"] = "register_telegram"
+        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_telegram")]]
+        if q.from_user.username:
+            buttons.append([InlineKeyboardButton(
+                f"ثبت آیدی من: @{q.from_user.username}",
+                callback_data="use_my_reg_telegram",
+            )])
+        await q.message.reply_text(
+            "آیدی تلگرام خود را وارد کنید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
 
@@ -1980,35 +1962,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    if data.startswith("set_lang:"):
-        lang = data.split(":")[1]
-        
-        if lang != "fa":
-            await q.message.reply_text(
-                "⏳ این زبان هنوز در دسترس نیست.\n"
-                "🌍 پشتیبانی از زبان‌های بیشتر به‌تدریج اضافه می‌شود.\n"
-                "در حال حاضر زبان شما روی فارسی تنظیم شد."
-            )
-            lang = "fa"
-        else:
-            await q.message.reply_text("زبان شما به فارسی تنظیم شد. ✅")
-
-        with db_conn() as db:
-            db.execute("UPDATE users SET language=? WHERE id=?", (lang, uid))
-        
-        # رفتن به مرحله ملیت
-        context.user_data["flow"] = "register_nationality"
-        await q.message.reply_text(
-            "لطفاً کشور مبدأ یا اصالت خانوادگی خود را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:nationality:ایران")],
-                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:nationality:افغانستان")],
-                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:nationality:تاجیکستان")],
-                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:nationality:پاکستان")],
-                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:nationality:عراق")],
-            ])
-        )
-        return
     if data.startswith("adcat:"):
         idx = int(data.split(":")[1])
         cat = AD_CATEGORIES[idx]
@@ -2045,8 +1998,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text(f"✅ شهر «{city_name}» ثبت شد.")
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_phone")]]
         if user and user["phone"]:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
+            buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
         await q.message.reply_text(
             "شماره تماس خود را وارد کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
@@ -2065,8 +2017,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text(f"✅ شهر «{chosen_city}» ثبت شد.")
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_phone")]]
         if user and user["phone"]:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
+            buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
         await q.message.reply_text(
             "شماره تماس خود را وارد کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
@@ -2078,9 +2029,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["flow"] = "ad_telegram"
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_telegram")]]
         if q.from_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{q.from_user.username}",
-                callback_data="use_my_ad_telegram")])
+            buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_ad_telegram")])
         await q.message.reply_text(
             "آیدی تلگرام خود را وارد کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
@@ -2092,9 +2041,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["flow"] = "ad_telegram"
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_telegram")]]
         if q.from_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{q.from_user.username}",
-                callback_data="use_my_ad_telegram")])
+            buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_ad_telegram")])
         await q.message.reply_text(
             "آیدی تلگرام خود را وارد کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
@@ -2134,16 +2081,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             with db_conn() as db:
                 cur = db.execute(
-                    "INSERT INTO ads(user_id, category, subcategory, title, description, "
-                    "price, city, contact_phone, contact_telegram, status) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,'pending')",
-                    (uid,
-                     d.get("ad_category", "نامشخص"),
-                     d.get("ad_subcategory", "نامشخص"),
-                     d.get("ad_title", "بدون عنوان"),
-                     d.get("ad_description", "بدون توضیحات"),
-                     d.get("ad_price", "توافقی"),
-                     d.get("ad_city", "نامشخص"),
+                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
+                    (uid, d.get("ad_category", "نامشخص"), d.get("ad_subcategory", "نامشخص"),
+                     d.get("ad_title", "بدون عنوان"), d.get("ad_description", "بدون توضیحات"),
+                     d.get("ad_price", "توافقی"), d.get("ad_city", "نامشخص"),
                      ad_phone, ad_telegram),
                 )
                 ad_id = cur.lastrowid
@@ -2170,10 +2111,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("❌ رد آگهی", callback_data=f"reject_ad:{ad_id}"),
             ]])
             try:
-                await context.bot.send_message(
-                    chat_id=ADMIN_ID, text=admin_text,
-                    reply_markup=admin_kb, parse_mode="HTML",
-                )
+                await context.bot.send_message(chat_id=ADMIN_ID, text=admin_text, reply_markup=admin_kb, parse_mode="HTML")
             except Exception:
                 logger.exception("Failed to send ad %s to admin", ad_id)
 
@@ -2195,30 +2133,18 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         with db_conn() as db:
             db.execute("UPDATE ads SET status=? WHERE id=?", (new_status, ad_id))
             ad = db.execute(
-                "SELECT a.title, a.category, a.city, pa.platform, pa.platform_uid "
-                "FROM ads a JOIN platform_accounts pa ON pa.user_id=a.user_id "
-                "WHERE a.id=? AND pa.platform=?",
+                "SELECT a.title, a.category, a.city, pa.platform, pa.platform_uid FROM ads a JOIN platform_accounts pa ON pa.user_id=a.user_id WHERE a.id=? AND pa.platform=?",
                 (ad_id, PLATFORM),
             ).fetchone()
         if ad:
             try:
                 if action == "approve_ad":
-                    await context.bot.send_message(
-                        chat_id=ad["platform_uid"],
-                        text=(f"✅ آگهی شما با عنوان «{ad['title']}» تأیید و منتشر شد.\n"
-                              f"📍 {ad['category']} - {ad['city']}"),
-                    )
+                    await context.bot.send_message(chat_id=ad["platform_uid"], text=f"✅ آگهی شما با عنوان «{ad['title']}» تأیید و منتشر شد.\n📍 {ad['category']} - {ad['city']}")
                 else:
-                    await context.bot.send_message(
-                        chat_id=ad["platform_uid"],
-                        text=(f"❌ متأسفانه آگهی شما با عنوان «{ad['title']}» رد شد.\n"
-                              f"برای اطلاعات بیشتر با پشتیبانی تماس بگیرید."),
-                    )
+                    await context.bot.send_message(chat_id=ad["platform_uid"], text=f"❌ متأسفانه آگهی شما با عنوان «{ad['title']}» رد شد.\nبرای اطلاعات بیشتر با پشتیبانی تماس بگیرید.")
             except Exception:
                 logger.exception("Could not notify ad owner")
-        await q.message.reply_text(
-            f"{'✅ تأیید' if action == 'approve_ad' else '❌ رد'} آگهی شماره {ad_id} انجام شد."
-        )
+        await q.message.reply_text(f"{'✅ تأیید' if action == 'approve_ad' else '❌ رد'} آگهی شماره {ad_id} انجام شد.")
         return
 
     # ---------- تأیید/رد آگهی استخدام ----------
@@ -2228,32 +2154,17 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         job_id = int(data.split(":", 1)[1])
         with db_conn() as db:
             db.execute("UPDATE jobs SET status='open' WHERE id=?", (job_id,))
-            job = db.execute(
-                "SELECT employer_id, title, specialty, city, headcount, cooperation, "
-                "wage, description, contact_phone FROM jobs WHERE id=?",
-                (job_id,),
-            ).fetchone()
-            employer_tg = db.execute(
-                "SELECT platform_uid FROM platform_accounts WHERE user_id=? AND platform=?",
-                (job["employer_id"], PLATFORM),
-            ).fetchone() if job else None
+            job = db.execute("SELECT employer_id, title, specialty, city, headcount, cooperation, wage, description, contact_phone FROM jobs WHERE id=?", (job_id,)).fetchone()
+            employer_tg = db.execute("SELECT platform_uid FROM platform_accounts WHERE user_id=? AND platform=?", (job["employer_id"], PLATFORM)).fetchone() if job else None
             recipients = db.execute(
-                "SELECT DISTINCT pa.platform_uid FROM platform_accounts pa "
-                "JOIN users u ON u.id=pa.user_id "
-                "JOIN specialties s ON s.user_id=u.id "
-                "WHERE lower(u.city)=lower(?) AND lower(s.title) LIKE lower(?) "
-                "AND u.id != ? AND pa.platform=?",
+                "SELECT DISTINCT pa.platform_uid FROM platform_accounts pa JOIN users u ON u.id=pa.user_id JOIN specialties s ON s.user_id=u.id WHERE lower(u.city)=lower(?) AND lower(s.title) LIKE lower(?) AND u.id != ? AND pa.platform=?",
                 (job["city"], f"%{job['specialty']}%", job["employer_id"], PLATFORM),
             ).fetchall() if job else []
         if not job:
             return await q.message.reply_text("آگهی پیدا نشد.")
         if employer_tg:
             try:
-                await context.bot.send_message(
-                    chat_id=employer_tg["platform_uid"],
-                    text=(f"✅ آگهی استخدام شما با عنوان «{job['title']}» تأیید و منتشر شد.\n"
-                          f"📍 {job['city']} — {job['specialty']}"),
-                )
+                await context.bot.send_message(chat_id=employer_tg["platform_uid"], text=f"✅ آگهی استخدام شما با عنوان «{job['title']}» تأیید و منتشر شد.\n📍 {job['city']} — {job['specialty']}")
             except Exception:
                 logger.exception("notify employer failed")
 
@@ -2275,16 +2186,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         sent = 0
         for row in recipients:
             try:
-                await context.bot.send_message(
-                    chat_id=row["platform_uid"], text=notice, parse_mode="HTML",
-                )
+                await context.bot.send_message(chat_id=row["platform_uid"], text=notice, parse_mode="HTML")
                 sent += 1
             except Exception:
                 logger.exception("notify user failed")
-        await q.message.reply_text(
-            f"✅ آگهی شماره {job_id} تأیید و منتشر شد.\n"
-            f"پیام برای {sent} عضو مرتبط ارسال شد."
-        )
+        await q.message.reply_text(f"✅ آگهی شماره {job_id} تأیید و منتشر شد.\nپیام برای {sent} عضو مرتبط ارسال شد.")
         return
 
     if data.startswith("reject_job:"):
@@ -2293,19 +2199,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         job_id = int(data.split(":", 1)[1])
         with db_conn() as db:
             db.execute("UPDATE jobs SET status='rejected' WHERE id=?", (job_id,))
-            row = db.execute(
-                "SELECT j.title, pa.platform_uid FROM jobs j "
-                "JOIN platform_accounts pa ON pa.user_id=j.employer_id "
-                "WHERE j.id=? AND pa.platform=?",
-                (job_id, PLATFORM),
-            ).fetchone()
+            row = db.execute("SELECT j.title, pa.platform_uid FROM jobs j JOIN platform_accounts pa ON pa.user_id=j.employer_id WHERE j.id=? AND pa.platform=?", (job_id, PLATFORM)).fetchone()
         if row:
             try:
-                await context.bot.send_message(
-                    chat_id=row["platform_uid"],
-                    text=(f"❌ متأسفانه آگهی استخدام شما با عنوان «{row['title']}» رد شد.\n"
-                          f"برای اطلاعات بیشتر با پشتیبانی تماس بگیرید."),
-                )
+                await context.bot.send_message(chat_id=row["platform_uid"], text=f"❌ متأسفانه آگهی استخدام شما با عنوان «{row['title']}» رد شد.\nبرای اطلاعات بیشتر با پشتیبانی تماس بگیرید.")
             except Exception:
                 logger.exception("notify employer failed")
         await q.message.reply_text(f"❌ آگهی شماره {job_id} رد شد.")
@@ -2329,15 +2226,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = values[idx]
         with db_conn() as db:
             ads = db.execute(
-                "SELECT * FROM ads WHERE status='approved' AND ("
-                "title LIKE ? OR description LIKE ? OR subcategory LIKE ? OR category LIKE ?"
-                ") ORDER BY created_at DESC LIMIT 20",
+                "SELECT * FROM ads WHERE status='approved' AND (title LIKE ? OR description LIKE ? OR subcategory LIKE ? OR category LIKE ?) ORDER BY created_at DESC LIMIT 20",
                 (f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
             ).fetchall()
         if not ads:
-                f"هیچ آگهی تأییدشده‌ای با عبارت «{query}» پیدا نشد.",
-                reply_markup=main_keyboard(),
-            )
+            await q.message.reply_text(f"هیچ آگهی تأییدشده‌ای با عبارت «{query}» پیدا نشد.", reply_markup=main_keyboard())
             return
         await q.message.reply_text(f"🔎 {len(ads)} آگهی برای «{query}» پیدا شد:")
         for ad in ads:
@@ -2366,63 +2259,53 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if contact_telegram:
                 tg_uname = contact_telegram.replace("@", "").strip()
                 if re.fullmatch(r"[A-Za-z0-9_]{4,32}", tg_uname):
-                    keyboard.append([InlineKeyboardButton(
-                        "💬 راه ارتباطی", url=f"https://t.me/{tg_uname}")])
+                    keyboard.append([InlineKeyboardButton("💬 راه ارتباطی", url=f"https://t.me/{tg_uname}")])
             try:
-                await q.message.reply_text(
-                    text,
-                    reply_markup=InlineKeyboardMarkup(keyboard) if keyboard else None,
-                    parse_mode="HTML",
-                )
+                await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard) if keyboard else None, parse_mode="HTML")
             except Exception as e:
                 logger.exception("send failed: %s", e)
-                await q.message.reply_text(
-                    f"📢 {ad_dict.get('title','')}\n"
-                    f"📂 {ad_dict.get('category','')} - {ad_dict.get('subcategory','')}\n"
-                    f"📍 {ad_dict.get('city','')}\n"
-                    f"💰 {ad_dict.get('price','')}\n"
-                    f"📝 {ad_dict.get('description','')}"
-                )
+                await q.message.reply_text(f"📢 {ad_dict.get('title','')}\n📂 {ad_dict.get('category','')} - {ad_dict.get('subcategory','')}\n📍 {ad_dict.get('city','')}\n💰 {ad_dict.get('price','')}\n📝 {ad_dict.get('description','')}")
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
 
     # ---------- منوی اصلی ----------
-        # --- دنبال کار می‌گردم (کارجو) ---
     if data == "browse_jobs":
-        if not user["name"]:
-            # اگر ثبت‌نام نکرده، ثبت‌نام با نقش کارجو
-            context.user_data["reg_role"] = "worker" 
+        context.user_data.clear()
+        if not user or not user["name"]:
+            context.user_data["reg_role"] = "worker"
             context.user_data["flow"] = "register_name"
             await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
             return
-        # اگر ثبت‌نام کرده، مستقیم جستجو
-        context.user_data.clear()
         context.user_data["flow"] = "job_search_category"
         await q.message.reply_text("🔎 شغل یا تخصص خود را بنویسید:")
         return
 
-    # --- ثبت آگهی استخدام (کارفرما) ---
-    if data == "new_job":
-        if not user["name"]:
+    if data == "search_workers":
+        context.user_data.clear()
+        if not user or not user["name"]:
             context.user_data["reg_role"] = "employer"
             context.user_data["flow"] = "register_name"
             await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
             return
+        context.user_data["flow"] = "worker_search_specialty"
+        await q.message.reply_text("چه تخصصی را جستجو میکنی ؟")
+        return
+
+    if data == "new_job":
         context.user_data.clear()
+        if not user or not user["name"]:
+            context.user_data["reg_role"] = "employer"
+            context.user_data["flow"] = "register_name"
+            await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
+            return
         context.user_data["flow"] = "job_title"
         await q.message.reply_text("عنوان آگهی استخدام را بنویسید:")
         return
 
-    # --- جستجوی کارگر (کارفرما) ---
-    if data == "search_workers":
-        if not user["name"]:
-            context.user_data["reg_role"] = "employer"
-            context.user_data["flow"] = "register_name"
-            await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
-            return
+    if data == "new_ad":
         context.user_data.clear()
-        context.user_data["flow"] = "worker_search_specialty"
-        await q.message.reply_text("چه تخصصی را جستجو میکنی ؟")
+        context.user_data["flow"] = "ad_category"
+        await q.message.reply_text("لطفاً دسته‌بندی آگهی خود را انتخاب کنید:", reply_markup=ad_category_keyboard())
         return
 
     # ---------- مشاهده پروفایل ----------
@@ -2440,26 +2323,18 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not user["name"]:
             return await q.message.reply_text("برای درخواست همکاری ابتدا پروفایلت را بساز: /start")
         with db_conn() as db:
-            job = db.execute(
-                "SELECT * FROM jobs WHERE id=? AND status='open'", (job_id,)
-            ).fetchone()
+            job = db.execute("SELECT * FROM jobs WHERE id=? AND status='open'", (job_id,)).fetchone()
             if not job:
                 return await q.message.reply_text("این آگهی دیگر فعال نیست.")
             if job["employer_id"] == uid:
                 return await q.message.reply_text("نمی‌توانی برای آگهی خودت درخواست بفرستی.")
             try:
-                db.execute(
-                    "INSERT INTO applications(job_id,applicant_id) VALUES(?,?)",
-                    (job_id, uid),
-                )
+                db.execute("INSERT INTO applications(job_id,applicant_id) VALUES(?,?)", (job_id, uid))
             except sqlite3.IntegrityError:
                 return await q.message.reply_text("قبلاً برای این آگهی درخواست فرستاده‌ای.")
             employer_id = job["employer_id"]
             job_title = job["title"]
-            employer_tg = db.execute(
-                "SELECT platform_uid FROM platform_accounts WHERE user_id=? AND platform=?",
-                (employer_id, PLATFORM),
-            ).fetchone()
+            employer_tg = db.execute("SELECT platform_uid FROM platform_accounts WHERE user_id=? AND platform=?", (employer_id, PLATFORM)).fetchone()
 
         await q.message.reply_text("✅ درخواست همکاری‌ات ثبت شد.")
 
@@ -2473,8 +2348,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"━━━━━━━━━━━━━━\n"
             f"📢 آگهی: {html.escape(job_title)}\n"
             f"👤 متقاضی: {html.escape(user['name'] or 'بدون نام')}\n"
-            f"📍 شهر: {html.escape(user['city'] or 'نامشخص')} "
-            f"{('- ' + html.escape(user['country'])) if user['country'] else ''}\n"
+            f"📍 شهر: {html.escape(user['city'] or 'نامشخص')} {('- ' + html.escape(user['country'])) if user['country'] else ''}\n"
         )
         if applicant_phone and phone_public:
             href = re.sub(r"[^\d+]", "", applicant_phone)
@@ -2492,22 +2366,15 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             notice += "✈️ تلگرام: ثبت نشده\n"
         notice += "━━━━━━━━━━━━━━\nبرای مشاهده رزومه کامل، از دکمه زیر استفاده کنید."
 
-        kb = InlineKeyboardMarkup([[
-            InlineKeyboardButton("📄 مشاهده رزومه متقاضی",
-                                  callback_data=f"view_profile:{uid}")
-        ]])
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("📄 مشاهده رزومه متقاضی", callback_data=f"view_profile:{uid}")]])
         if employer_tg:
             try:
-                await context.bot.send_message(
-                    chat_id=employer_tg["platform_uid"],
-                    text=notice, reply_markup=kb,
-                    parse_mode="HTML", disable_web_page_preview=True,
-                )
+                await context.bot.send_message(chat_id=employer_tg["platform_uid"], text=notice, reply_markup=kb, parse_mode="HTML", disable_web_page_preview=True)
             except Exception:
                 logger.exception("notify employer failed")
         return
 
-    # ---------- pick: workerspec / jobspec / jobcity ----------
+    # ---------- pick: workerspec / jobspec / jobcity / jobsearch / workersearch ----------
     if data.startswith("pick:workerspec:"):
         idx = int(data.split(":")[2])
         values = context.user_data.get("last_choices", [])
@@ -2527,9 +2394,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         chosen = values[idx]
         context.user_data["job_specialty"] = chosen
         context.user_data["flow"] = "job_city"
-        await q.message.reply_text(
-            f"تخصص «{chosen}» انتخاب شد.\n\nآگهی برای کدام شهر است؟ نام شهر را تایپ کنید:"
-        )
+        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nآگهی برای کدام شهر است؟ نام شهر را تایپ کنید:")
         return
 
     if data.startswith("pick:jobcity:"):
@@ -2540,9 +2405,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         chosen = values[idx]
         context.user_data["job_city"] = chosen
         context.user_data["flow"] = "job_count"
-        await q.message.reply_text(
-            f"شهر «{chosen}» ثبت شد.\n\nچند نفر نیروی کار نیاز داری؟ فقط عدد بنویسید:"
-        )
+        await q.message.reply_text(f"شهر «{chosen}» ثبت شد.\n\nچند نفر نیروی کار نیاز داری؟ فقط عدد بنویسید:")
         return
 
     if data.startswith("pick:jobsearchspec:"):
@@ -2553,9 +2416,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         chosen = values[idx]
         context.user_data["job_search_specialty"] = chosen
         context.user_data["flow"] = "job_search_city"
-        await q.message.reply_text(
-            f"تخصص «{chosen}» انتخاب شد.\n\nحالا نام شهر را بنویسید:"
-        )
+        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nحالا نام شهر را بنویسید:")
         return
 
     if data.startswith("pick:jobsearchcity:"):
@@ -2567,21 +2428,14 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         specialty = context.user_data.get("job_search_specialty", "")
         with db_conn() as db:
             jobs = db.execute(
-                "SELECT * FROM jobs WHERE status='open' "
-                "AND lower(city)=lower(?) AND lower(specialty) LIKE lower(?) "
-                "ORDER BY created_at DESC LIMIT 20",
+                "SELECT * FROM jobs WHERE status='open' AND lower(city)=lower(?) AND lower(specialty) LIKE lower(?) ORDER BY created_at DESC LIMIT 20",
                 (chosen_city, f"%{specialty}%"),
             ).fetchall()
         context.user_data.pop("flow", None)
         if not jobs:
-            await q.message.reply_text(
-                f"شغلی در «{chosen_city}» با تخصص «{specialty}» پیدا نشد.",
-                reply_markup=main_keyboard(),
-            )
+            await q.message.reply_text(f"شغلی در «{chosen_city}» با تخصص «{specialty}» پیدا نشد.", reply_markup=main_keyboard())
             return
-        await q.message.reply_text(
-            f"🔎 {len(jobs)} آگهی استخدام برای «{specialty}» در «{chosen_city}» پیدا شد:"
-        )
+        await q.message.reply_text(f"🔎 {len(jobs)} آگهی استخدام برای «{specialty}» در «{chosen_city}» پیدا شد:")
         for job in jobs:
             jd = dict(job)
             text = (
@@ -2598,18 +2452,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 text += f"📞 {html.escape(jd['contact_phone'])}\n"
             if jd.get("contact_telegram"):
                 text += f"✈️ {html.escape(jd['contact_telegram'])}\n"
-            await q.message.reply_text(
-                text,
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("📨 درخواست همکاری",
-                                          callback_data=f"apply:{jd['id']}")
-                ]]),
-                parse_mode="HTML",
-            )
+            await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📨 درخواست همکاری", callback_data=f"apply:{jd['id']}")]]), parse_mode="HTML")
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
 
-    # ⬇️⬇️⬇️ تغییر ۳: هندلر جستجوی کارگر ⬇️⬇️⬇️
     if data.startswith("pick:workersearchcity:"):
         idx = int(data.split(":")[2])
         values = context.user_data.get("last_choices", [])
@@ -2620,29 +2466,17 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         with db_conn() as db:
             workers = db.execute(
-                "SELECT DISTINCT u.id, u.name, u.city, u.country, u.phone, "
-                "u.telegram_username, u.phone_public, u.telegram_public, u.resume "
-                "FROM users u "
-                "JOIN specialties s ON s.user_id=u.id "
-                "WHERE lower(u.city)=lower(?) "
-                "AND lower(s.title) LIKE lower(?) "
-                "AND u.name != '' "
-                "LIMIT 15",
+                "SELECT DISTINCT u.id, u.name, u.city, u.country, u.phone, u.telegram_username, u.phone_public, u.telegram_public, u.resume FROM users u JOIN specialties s ON s.user_id=u.id WHERE lower(u.city)=lower(?) AND lower(s.title) LIKE lower(?) AND u.name != '' AND u.role = 'worker' LIMIT 15",
                 (chosen_city, f"%{specialty}%"),
             ).fetchall()
 
         context.user_data.pop("flow", None)
 
         if not workers:
-            await q.message.reply_text(
-                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
-                reply_markup=main_keyboard(),
-            )
+            await q.message.reply_text(f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.", reply_markup=main_keyboard())
             return
 
-        await q.message.reply_text(
-            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
-        )
+        await q.message.reply_text(f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:")
 
         for w in workers:
             wd = dict(w)
@@ -2650,28 +2484,19 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"👤 <b>{html.escape(wd['name'])}</b>\n"
                 f"━━━━━━━━━━━━━━\n"
                 f"🧰 تخصص: {html.escape(specialty)}\n"
-                f"📍 {html.escape(wd['city'])}"
-                f"{(' - ' + html.escape(wd['country'])) if wd['country'] else ''}\n"
+                f"📍 {html.escape(wd['city'])}{(' - ' + html.escape(wd['country'])) if wd['country'] else ''}\n"
             )
             if wd.get("phone") and wd.get("phone_public"):
                 href = re.sub(r"[^\d+]", "", wd["phone"])
                 card += f"📞 <a href='tel:{href}'>{html.escape(wd['phone'])}</a>\n"
             if wd.get("telegram_username") and wd.get("telegram_public"):
                 uname = wd["telegram_username"].replace("@", "")
-                card += (
-                    f"✈️ <a href='https://t.me/{html.escape(uname)}'>"
-                    f"{html.escape(wd['telegram_username'])}</a>\n"
-                )
+                card += f"✈️ <a href='https://t.me/{html.escape(uname)}'>{html.escape(wd['telegram_username'])}</a>\n"
             if wd.get("resume"):
                 resume_short = wd["resume"][:150].replace("\n", " ")
                 card += f"📝 {html.escape(resume_short)}...\n"
 
-            kb = InlineKeyboardMarkup([[
-                InlineKeyboardButton(
-                    "📄 مشاهده رزومه کامل",
-                    callback_data=f"view_profile:{wd['id']}",
-                )
-            ]])
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton("📄 مشاهده رزومه کامل", callback_data=f"view_profile:{wd['id']}")]])
             try:
                 await q.message.reply_text(card, reply_markup=kb, parse_mode="HTML")
             except Exception as e:
@@ -2680,7 +2505,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
-    # ⬆️⬆️⬆️ پایان تغییر ۳ ⬆️⬆️⬆️
 
     # ---------- تکمیل جریان آگهی استخدام ----------
     if data == "skip_job_contact":
@@ -2688,17 +2512,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["flow"] = "job_telegram"
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_job_telegram")]]
         if q.from_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{q.from_user.username}",
-                callback_data="use_my_telegram")])
+            buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_telegram")])
         else:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من (ID: {tg_uid})",
-                callback_data="use_my_telegram")])
-        await q.message.reply_text(
-            "آیدی تلگرام خود را وارد کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
+            buttons.append([InlineKeyboardButton(f"ثبت آیدی من (ID: {tg_uid})", callback_data="use_my_telegram")])
+        await q.message.reply_text("آیدی تلگرام خود را وارد کنید (اختیاری):", reply_markup=InlineKeyboardMarkup(buttons))
         return
 
     if data == "use_my_phone":
@@ -2706,26 +2523,17 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["flow"] = "job_telegram"
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_job_telegram")]]
         if q.from_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{q.from_user.username}",
-                callback_data="use_my_telegram")])
+            buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_telegram")])
         else:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من (ID: {tg_uid})",
-                callback_data="use_my_telegram")])
-        await q.message.reply_text(
-            "آیدی تلگرام خود را وارد کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
+            buttons.append([InlineKeyboardButton(f"ثبت آیدی من (ID: {tg_uid})", callback_data="use_my_telegram")])
+        await q.message.reply_text("آیدی تلگرام خود را وارد کنید (اختیاری):", reply_markup=InlineKeyboardMarkup(buttons))
         return
 
     if data == "skip_job_telegram":
         context.user_data["job_telegram"] = ""
         context.user_data["flow"] = "job_confirm"
         preview = _build_job_preview(context.user_data, "")
-        await q.message.reply_text(
-            preview, reply_markup=_job_confirm_keyboard(), parse_mode="HTML",
-        )
+        await q.message.reply_text(preview, reply_markup=_job_confirm_keyboard(), parse_mode="HTML")
         return
 
     if data == "use_my_telegram":
@@ -2734,19 +2542,13 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["job_telegram"] = tg_value
         context.user_data["flow"] = "job_confirm"
         preview = _build_job_preview(context.user_data, tg_value)
-        await q.message.reply_text(
-            preview, reply_markup=_job_confirm_keyboard(), parse_mode="HTML",
-        )
+        await q.message.reply_text(preview, reply_markup=_job_confirm_keyboard(), parse_mode="HTML")
         return
 
     if data == "confirm_job":
         d = context.user_data
         if not user["name"]:
-            await q.message.reply_text(
-                "⚠️ برای ثبت آگهی استخدام، ابتدا باید پروفایل خود را تکمیل کنید.\n"
-                "لطفاً از منوی اصلی گزینه «تکمیل پروفایل / ثبت‌نام» را انتخاب کنید.",
-                reply_markup=main_keyboard(),
-            )
+            await q.message.reply_text("⚠️ برای ثبت آگهی استخدام، ابتدا باید پروفایل خود را تکمیل کنید.\nلطفاً از منوی اصلی گزینه «تکمیل پروفایل / ثبت‌نام» را انتخاب کنید.", reply_markup=main_keyboard())
             return
 
         job_contact = (d.get("job_contact", "") or "").strip()
@@ -2755,23 +2557,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             with db_conn() as db:
                 cur = db.execute(
-                    "INSERT INTO jobs(employer_id, title, description, specialty, "
-                    "category, city, headcount, cooperation, wage, "
-                    "contact_phone, contact_telegram, status) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending')",
-                    (
-                        uid,
-                        d.get("job_title", "بدون عنوان"),
-                        d.get("job_description", "بدون توضیحات"),
-                        d.get("job_specialty", "نامشخص"),
-                        d.get("job_category", "عمومی"),
-                        d.get("job_city", "نامشخص"),
-                        d.get("job_count", 1),
-                        d.get("job_cooperation", "توافقی"),
-                        d.get("job_wage", "توافقی"),
-                        job_contact,
-                        job_telegram,
-                    ),
+                    "INSERT INTO jobs(employer_id, title, description, specialty, category, city, headcount, cooperation, wage, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending')",
+                    (uid, d.get("job_title", "بدون عنوان"), d.get("job_description", "بدون توضیحات"),
+                     d.get("job_specialty", "نامشخص"), d.get("job_category", "عمومی"),
+                     d.get("job_city", "نامشخص"), d.get("job_count", 1), d.get("job_cooperation", "توافقی"),
+                     d.get("job_wage", "توافقی"), job_contact, job_telegram),
                 )
                 job_id = cur.lastrowid
         except Exception as e:
@@ -2799,10 +2589,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("❌ رد آگهی", callback_data=f"reject_job:{job_id}"),
             ]])
             try:
-                await context.bot.send_message(
-                    chat_id=ADMIN_ID, text=admin_text,
-                    reply_markup=admin_kb, parse_mode="HTML",
-                )
+                await context.bot.send_message(chat_id=ADMIN_ID, text=admin_text, reply_markup=admin_kb, parse_mode="HTML")
             except Exception:
                 logger.exception("Failed to send job %s to admin", job_id)
 
@@ -2823,30 +2610,37 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except (ValueError, IndexError):
             return await q.message.reply_text("درخواست نامعتبر است.")
         with db_conn() as db:
-            request = db.execute(
-                "SELECT * FROM catalog_requests WHERE id=? AND status='pending'",
-                (request_id,),
-            ).fetchone()
+            request = db.execute("SELECT * FROM catalog_requests WHERE id=? AND status='pending'", (request_id,)).fetchone()
             if not request:
                 return await q.message.reply_text("این درخواست قبلاً بررسی شده یا وجود ندارد.")
             if request["kind"] == "city":
-                db.execute(
-                    "INSERT OR IGNORE INTO catalog_cities(country,name) VALUES(?,?)",
-                    (request["country"], request["value"]),
-                )
+                db.execute("INSERT OR IGNORE INTO catalog_cities(country,name) VALUES(?,?)", (request["country"], request["value"]))
             elif request["kind"] == "specialty":
-                db.execute(
-                    "INSERT OR IGNORE INTO catalog_specialties(category,name) VALUES(?,?)",
-                    (request["category"] or "عمومی", request["value"]),
-                )
+                db.execute("INSERT OR IGNORE INTO catalog_specialties(category,name) VALUES(?,?)", (request["category"] or "عمومی", request["value"]))
             db.execute("UPDATE catalog_requests SET status='approved' WHERE id=?", (request_id,))
         await q.message.reply_text("✅ درخواست تأیید و به فهرست اضافه شد.")
         return
 
-    # ---------- add_specialty ----------
     if data == "add_specialty":
         context.user_data["flow"] = "register_specialty_search"
         await q.message.reply_text("نام تخصص جدید را بنویسید:")
+        return
+
+    # ---------- انتخاب نقش (در صورت نیاز) ----------
+    if data.startswith("pick:role:"):
+        role = data.split(":")[2]
+        context.user_data["reg_role"] = role
+        context.user_data["flow"] = "register_language"
+        
+        await q.message.reply_text(
+            "لطفاً زبان مورد نظر خود را انتخاب کنید:",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
+                [InlineKeyboardButton("🇬🇧 English", callback_data="set_lang:en")],
+                [InlineKeyboardButton("🇸🇦 العربية", callback_data="set_lang:ar")],
+                [InlineKeyboardButton("🇹🇷 Türkçe", callback_data="set_lang:tr")],
+            ])
+        )
         return
 
 
