@@ -2647,46 +2647,36 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         with db_conn() as db:
             workers = db.execute(
-                "SELECT DISTINCT u.id, u.name, u.city, u.country, u.phone, u.telegram_username, u.phone_public, u.telegram_public, u.resume FROM users u JOIN specialties s ON s.user_id=u.id WHERE lower(u.city)=lower(?) AND lower(s.title) LIKE lower(?) AND u.name != '' AND u.role = 'worker' LIMIT 15",
+                "SELECT DISTINCT u.id FROM users u "
+                "JOIN specialties s ON s.user_id=u.id "
+                "WHERE lower(u.city)=lower(?) "
+                "AND lower(s.title) LIKE lower(?) "
+                "AND u.name != '' AND u.role = 'worker' "
+                "LIMIT 10",
                 (chosen_city, f"%{specialty}%"),
             ).fetchall()
 
         context.user_data.pop("flow", None)
 
         if not workers:
-            await q.message.reply_text(f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.", reply_markup=main_keyboard())
+            await q.message.reply_text(
+                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
+                reply_markup=main_keyboard(),
+            )
             return
 
-        await q.message.reply_text(f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:")
+        await q.message.reply_text(
+            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
+        )
 
+        # 👇 تغییر اصلی: به جای ساختن کارت، تابع رزومه را برای هر کارگر صدا می‌زنیم 👇
         for w in workers:
-            wd = dict(w)
-            card = (
-                f"👤 <b>{html.escape(wd['name'])}</b>\n"
-                f"━━━━━━━━━━━━━━\n"
-                f"🧰 تخصص: {html.escape(specialty)}\n"
-                f"📍 {html.escape(wd['city'])}{(' - ' + html.escape(wd['country'])) if wd['country'] else ''}\n"
-            )
-            if wd.get("phone") and wd.get("phone_public"):
-                href = re.sub(r"[^\d+]", "", wd["phone"])
-                card += f"📞 <a href='tel:{href}'>{html.escape(wd['phone'])}</a>\n"
-            if wd.get("telegram_username") and wd.get("telegram_public"):
-                uname = wd["telegram_username"].replace("@", "")
-                card += f"✈️ <a href='https://t.me/{html.escape(uname)}'>{html.escape(wd['telegram_username'])}</a>\n"
-            if wd.get("resume"):
-                resume_short = wd["resume"][:150].replace("\n", " ")
-                card += f"📝 {html.escape(resume_short)}...\n"
-
-            kb = InlineKeyboardMarkup([[InlineKeyboardButton("📄 مشاهده رزومه کامل", callback_data=f"view_profile:{wd['id']}")]])
-            try:
-                await q.message.reply_text(card, reply_markup=kb, parse_mode="HTML")
-            except Exception as e:
-                logger.exception("send worker card failed: %s", e)
-                await q.message.reply_text(f"👤 {wd['name']} — {wd['city']}")
-
+            target_user_id = w["id"]
+            # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود
+            await send_profile(q.message, target_user_id, owner_view=False)
+            
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
-
     # ---------- تکمیل جریان آگهی استخدام ----------
     if data == "skip_job_contact":
         context.user_data["job_contact"] = ""
