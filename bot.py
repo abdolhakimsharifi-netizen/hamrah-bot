@@ -906,18 +906,14 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = text.strip()
         matches = catalog_matches("cities", context.user_data.get("reg_country", ""), "", query)
         
-        # ۱. اگر کاربر دقیقاً همان شهر را تایپ کرده بود (مثلاً شیراز)
-        # آن را از لیست پیشنهادات حذف می‌کنیم تا دوبار نمایش داده نشود
         if query in matches:
             matches.remove(query)
-            
-        # ۲. متن تایپ شده کاربر را همیشه به عنوان گزینه اول اضافه می‌کنیم
         matches.insert(0, query)
         
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
             "شهر مورد نظر را از فهرست زیر انتخاب کنید:\n"
-            "اگر شهر شما در لیست نیست، گزینه اول (همان متن تایپ شده) را بزنید تا برای بررسی به ادمین ارسال شود:",
+            "اگر شهر شما در لیست نیست، گزینه اول (همان متن تایپ شده) را بزنید.",
             reply_markup=choices_keyboard("city", matches),
         )
         return
@@ -1460,6 +1456,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
         # --- بخش ملیت / مبدأ (سوال ۲) ---
+        # --- انتخاب ملیت (سوال ۲) ---
     if data.startswith("pick:nationality:"):
         parts = data.split(":", 2)
         nat = parts[2] if len(parts) > 2 else ""
@@ -1468,7 +1465,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["flow"] = "register_country"
         
         await q.message.reply_text(
-            f"ملیت «{nat}» ثبت شد.\n\nکشور محل سکونت خود را انتخاب کنید:",
+            f"ملیت «{nat}» ثبت شد.\n\n"
+            f"کشور محل سکونت خود را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:country:ایران")],
                 [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:country:افغانستان")],
@@ -1479,12 +1477,18 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # --- بخش کشور محل سکونت (سوال ۳) ---
+    # --- انتخاب کشور محل سکونت (سوال ۳) ---
     if data.startswith("pick:country:"):
-        country = data.split(":")[1]
+        parts = data.split(":", 2)
+        country = parts[2] if len(parts) > 2 else ""
+        
         context.user_data["reg_country"] = country
         context.user_data["flow"] = "register_city_search"
-        await q.message.reply_text(f"کشور «{country}» ثبت شد.\n\n{get_text(user['language'], 'city')}")
+        
+        await q.message.reply_text(
+            f"کشور «{country}» ثبت شد.\n\n"
+            f"نام شهر محل سکونت خود را بنویسید:"
+        )
         return
 
     # ---------- ناوبری ----------
@@ -1747,41 +1751,38 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data.startswith("pick:city:"):
-        try:
-            idx = int(data.split(":")[2])
-        except (IndexError, ValueError):
-            return await q.message.reply_text("گزینه نامعتبر است.")
+        idx = int(data.split(":")[2])
         values = context.user_data.get("last_choices", [])
         if idx < 0 or idx >= len(values):
             return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen = values[idx]
         country = context.user_data.get("reg_country", "")
         context.user_data["reg_city"] = chosen
+        
+        # بررسی اینکه شهر در دیتابیس هست یا نه
         with db_conn() as db:
             exists = db.execute(
                 "SELECT 1 FROM catalog_cities WHERE country=? AND name=?",
                 (country, chosen),
             ).fetchone()
+        
         if not exists:
+            # ارسال به ادمین برای تایید
             with db_conn() as db:
                 cur = db.execute(
-                    "INSERT INTO catalog_requests(user_id,kind,country,category,value) "
-                    "VALUES(?,?,?,?,?)",
+                    "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
                     (uid, "city", country, "", chosen),
                 )
                 req_id = cur.lastrowid
             if ADMIN_ID:
-                try:
-                    await context.bot.send_message(
-                        ADMIN_ID,
-                        f"درخواست افزودن city: {chosen}\nشناسه درخواست: {req_id}",
-                        reply_markup=InlineKeyboardMarkup([[
-                            InlineKeyboardButton("✅ تأیید و افزودن",
-                                                  callback_data=f"approve_catalog:{req_id}")
-                        ]]),
-                    )
-                except Exception:
-                    logger.exception("admin notify failed")
+                await context.bot.send_message(
+                    ADMIN_ID,
+                    f"درخواست افزودن city: {chosen}\nشناسه درخواست: {req_id}",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{req_id}")
+                    ]]),
+                )
+        
         context.user_data.pop("last_choices", None)
         context.user_data["reg_specialties"] = []
         context.user_data["flow"] = "register_specialty_search"
