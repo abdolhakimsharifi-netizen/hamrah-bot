@@ -1477,6 +1477,32 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    if data == "delete_profile_do":
+        with db_conn() as db:
+            db.execute("DELETE FROM users WHERE id=?", (uid,))
+        
+        # بستن جریان فعلی
+        context.user_data.clear()
+        
+        await q.message.reply_text(
+            "✅ پروفایل شما با موفقیت حذف شد.\n"
+            "برای ساخت پروفایل جدید، دستور /start را بزنید.",
+            reply_markup=None
+        )
+        return
+
+    if data == "delete_profile_confirm":
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("⚠️ بله، مطمئنم. پروفایلم را حذف کن", callback_data="delete_profile_do")],
+            [InlineKeyboardButton("❌ انصراف", callback_data="profile_edit")]
+        ])
+        await q.message.reply_text(
+            "آیا از حذف کامل پروفایل خود مطمئن هستید؟\n"
+            "با این کار تمام اطلاعات، تخصص‌ها و نمونه‌کارهای شما پاک می‌شود و قابل بازگشت نیست!",
+            reply_markup=keyboard
+        )
+        return
+
     # --- انتخاب کشور محل سکونت (سوال ۳) ---
     if data.startswith("pick:country:"):
         parts = data.split(":", 2)
