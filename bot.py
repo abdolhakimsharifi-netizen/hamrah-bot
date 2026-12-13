@@ -909,16 +909,15 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ==========================================
     if flow == "register_name":
         context.user_data["reg_name"] = text[:100]
-        context.user_data["flow"] = "register_nationality"
+        context.user_data["flow"] = "register_language" # 👈 می‌رویم به مرحله زبان
         
         await update.message.reply_text(
-            get_text(user["language"], "origin"),
+            "لطفاً زبان مورد نظر خود را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:nationality:ایران")],
-                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:nationality:افغانستان")],
-                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:nationality:تاجیکستان")],
-                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:nationality:پاکستان")],
-                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:nationality:عراق")],
+                [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
+                [InlineKeyboardButton("🇬🇧 English", callback_data="set_lang:en")],
+                [InlineKeyboardButton("🇸🇦 العربية", callback_data="set_lang:ar")],
+                [InlineKeyboardButton("🇹🇷 Türkçe", callback_data="set_lang:tr")],
             ])
         )
         return
@@ -1736,17 +1735,12 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ---------- pick: country / category / city / specialty ----------
+        # --- بخش کشور محل سکونت (سوال ۳) ---
     if data.startswith("pick:country:"):
-        idx = int(data.split(":")[2])
-        if idx < 0 or idx >= len(COUNTRY_NAMES):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره /start را بزن.")
-        country = COUNTRY_NAMES[idx]
+        country = data.split(":", 2)[2] # 👈 اینجا اصلاح شد (به جای 1، عدد 2 گذاشته شد)
         context.user_data["reg_country"] = country
         context.user_data["flow"] = "register_city_search"
-        context.user_data.pop("last_choices", None)
-        await q.message.reply_text(
-            f"کشور «{country}» انتخاب شد.\n\nحالا نام شهر محل زندگی خود را بنویسید:"
-        )
+        await q.message.reply_text(f"کشور «{country}» ثبت شد.\n\n{get_text(user['language'], 'city')}")
         return
 
     if data.startswith("pick:category:"):
@@ -1953,24 +1947,31 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("set_lang:"):
         lang = data.split(":")[1]
         
-        # اگر کاربر زبان غیر از فارسی را زد
         if lang != "fa":
             await q.message.reply_text(
                 "⏳ این زبان هنوز در دسترس نیست.\n"
                 "🌍 پشتیبانی از زبان‌های بیشتر به‌تدریج اضافه می‌شود.\n"
-                "در حال حاضر زبان شما روی فارسی تنظیم شد.",
-                reply_markup=main_keyboard()
+                "در حال حاضر زبان شما روی فارسی تنظیم شد."
             )
             lang = "fa"
         else:
-            await q.message.reply_text(get_text(lang, "lang_selected"), reply_markup=main_keyboard())
+            await q.message.reply_text(get_text(lang, "lang_selected"))
 
         with db_conn() as db:
             db.execute("UPDATE users SET language=? WHERE id=?", (lang, uid))
         
-        # هدایت به ثبت‌نام
-        context.user_data["flow"] = "register_name"
-        await q.message.reply_text(get_text(lang, "welcome"))
+        # 👈 بعد از انتخاب زبان، برو به مرحله ملیت
+        context.user_data["flow"] = "register_nationality"
+        await q.message.reply_text(
+            get_text(lang, "origin"),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:nationality:ایران")],
+                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:nationality:افغانستان")],
+                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:nationality:تاجیکستان")],
+                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:nationality:پاکستان")],
+                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:nationality:عراق")],
+            ])
+        )
         return
 
     if data.startswith("adcat:"):
