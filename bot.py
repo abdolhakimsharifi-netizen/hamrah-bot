@@ -778,11 +778,15 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
     img.save(out, format="JPEG", quality=95)
     out.seek(0)
 
-    keyboard = (
-        [[InlineKeyboardButton("✏️ ویرایش پروفایل", callback_data="profile_edit")]]
-        if owner_view else
-        [[InlineKeyboardButton("🏠 منوی اصلی", callback_data="main_menu")]]
-    )
+    # 👇 کد جدید: ساخت ۳ دکمه شیشه‌ای 👇
+    keyboard = [[InlineKeyboardButton("🏠 منوی اصلی", callback_data="main_menu")]]
+    
+    if owner_view:
+        keyboard.append([InlineKeyboardButton("✏️ ویرایش پروفایل", callback_data="profile_edit")])
+        
+    keyboard.append([InlineKeyboardButton("🖼 نمایش نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")])
+    # 👆 پایان کد جدید 👆
+
     try:
         await message.reply_photo(photo=out, reply_markup=InlineKeyboardMarkup(keyboard))
     except Exception as e:
@@ -1492,6 +1496,16 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "ignore":
         return
+
+    if data.startswith("show_portfolio:"):
+    try:
+        target_uid = int(data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
+    
+    # فراخوانی تابعی که از قبل برای نمایش نمونه‌کارها نوشته بودیم
+    await show_portfolio(q.message, target_uid)
+    return
 
     if data.startswith("view_ad_photos:"):
         ad_id = int(data.split(":")[1])
