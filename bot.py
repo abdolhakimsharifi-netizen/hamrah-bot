@@ -71,7 +71,6 @@ def init_db():
             country TEXT NOT NULL DEFAULT '',
             category TEXT NOT NULL DEFAULT '',
             city TEXT NOT NULL DEFAULT '',
-            role TEXT NOT NULL DEFAULT 'worker',
             phone TEXT NOT NULL DEFAULT '',
             telegram_username TEXT NOT NULL DEFAULT '',
             resume TEXT NOT NULL DEFAULT '',
@@ -282,14 +281,31 @@ def get_specialties(user_id: int):
 
 
 def save_profile(user_id, name, country, city, category, specialties, phone,
-                 telegram_username, resume, phone_public=True, telegram_public=True):
+                 telegram_username, resume, phone_public=True, telegram_public=True, role="worker"):
     specialties = specialties[:MAX_SPECIALTIES]
     with db_conn() as db:
         db.execute("""
-            UPDATE users SET name=?, country=?, city=?, category=?, phone=?,
+            UPDATE users SET name=?, role=?, country=?, city=?, category=?, phone=?,
                 telegram_username=?, resume=?, phone_public=?, telegram_public=?
             WHERE id=?
-        """, (name, country, city, category, phone, telegram_username,
+        """, (name, role, country, city, category, phone, telegram_username,
+              resume, int(phone_public), int(telegram_public), user_id))
+        db.execute("DELETE FROM specialties WHERE user_id=?", (user_id,))
+        for pos, title in enumerate(specialties, start=1):
+            db.execute(
+                "INSERT INTO specialties(user_id,title,position) VALUES(?,?,?)",
+                (user_id, title, pos),
+            )
+
+def save_profile(user_id, name, country, city, category, specialties, phone,
+                 telegram_username, resume, phone_public=True, telegram_public=True, role="worker"):
+    specialties = specialties[:MAX_SPECIALTIES]
+    with db_conn() as db:
+        db.execute("""
+            UPDATE users SET name=?, role=?, country=?, city=?, category=?, phone=?,
+                telegram_username=?, resume=?, phone_public=?, telegram_public=?
+            WHERE id=?
+        """, (name, role, country, city, category, phone, telegram_username,
               resume, int(phone_public), int(telegram_public), user_id))
         db.execute("DELETE FROM specialties WHERE user_id=?", (user_id,))
         for pos, title in enumerate(specialties, start=1):
@@ -788,6 +804,7 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
 
 # ---------- /start ----------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # تعیین پیام هدف
     if update.message:
         target = update.message
     elif update.callback_query and update.callback_query.message:
@@ -795,21 +812,32 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         return
 
+    # بررسی لینک پورتفولیو
+    if context.args and context.args[0].startswith("portfolio_"):
+        try:
+            uid = int(context.args[0].split("_", 1)[1])
+        except (ValueError, IndexError):
+            await target.reply_text("لینک نامعتبر است.")
+            return
+        await show_portfolio(target, uid)
+        return
+
+    # پاک کردن وضعیت قبلی و گرفتن اطلاعات کاربر
     context.user_data.clear()
     tg_uid = update.effective_user.id
     user = get_or_create_user(PLATFORM, tg_uid)
 
-    # اگر کاربر ثبت‌نام نکرده، مستقیم برود سراغ نام
-    if not user or not user["name"]:
-        context.user_data["flow"] = "register_name"
-        await target.reply_text(
-            "سلام! به «همراه» خوش آمدید. 🌱\nبرای شروع، نام و نام خانوادگی خود را بنویسید:"
-        )
-        return
-
-    # اگر کاربر قبلاً ثبت‌نام کرده بود، منوی اصلی را نشان بده
+    # ساخت منوی اصلی
     keyboard = list(main_keyboard().inline_keyboard)
-    welcome = f"سلام {user['name']} عزیز! 🌱\nبه همراه خوش آمدی."
+    
+    # اگر کاربر پروفایل نداشت، دکمه ثبت‌نام را اضافه کن
+    if not user or not user["name"]:
+        keyboard.append([InlineKeyboardButton("📝 تکمیل پروفایل / ثبت‌نام", callback_data="register_profile")])
+        welcome = "سلام! به «همراه» خوش آمدید. 🌱\nلطفاً از منوی زیر یک گزینه را انتخاب کنید:"
+    else:
+        welcome = f"سلام {user['name']} عزیز! 🌱\nبه همراه خوش آمدی."
+
+    # نمایش منو
     await target.reply_text(welcome, reply_markup=InlineKeyboardMarkup(keyboard))
 
 
@@ -890,23 +918,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ==========================================
     if flow == "register_name":
         context.user_data["reg_name"] = text[:100]
-        context.user_data["flow"] = "register_role" # می‌رویم به مرحله انتخاب نقش
-        
-        await update.message.reply_text(
-            "لطفاً نوع کاربری خود را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("👷 من به دنبال کار هستم (کارجو)", callback_data="pick:role:worker")],
-                [InlineKeyboardButton("🏢 من به دنبال نیروی کار هستم (کارفرما)", callback_data="pick:role:employer")],
-            ])
-        )
-        return
-
-    if data.startswith("pick:role:"):
-        role = data.split(":")[2]
-        context.user_data["reg_role"] = role
+        # دیگر نمی‌پرسیم کارجو یا کارفرما، چون از قبل مشخص شده
         context.user_data["flow"] = "register_language" 
         
-        await q.message.reply_text(
+        await update.message.reply_text(
             "لطفاً زبان مورد نظر خود را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
@@ -916,7 +931,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ])
         )
         return
-
+    
     if flow == "register_city_search":
         query = text.strip()
         matches = catalog_matches("cities", context.user_data.get("reg_country", ""), "", query)
@@ -2334,7 +2349,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 (f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
             ).fetchall()
         if not ads:
-            await q.message.reply_text(
                 f"هیچ آگهی تأییدشده‌ای با عبارت «{query}» پیدا نشد.",
                 reply_markup=main_keyboard(),
             )
@@ -2387,22 +2401,42 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ---------- منوی اصلی ----------
+        # --- دنبال کار می‌گردم (کارجو) ---
     if data == "browse_jobs":
+        if not user["name"]:
+            # اگر ثبت‌نام نکرده، ثبت‌نام با نقش کارجو
+            context.user_data["reg_role"] = "worker" 
+            context.user_data["flow"] = "register_name"
+            await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
+            return
+        # اگر ثبت‌نام کرده، مستقیم جستجو
         context.user_data.clear()
         context.user_data["flow"] = "job_search_category"
         await q.message.reply_text("🔎 شغل یا تخصص خود را بنویسید:")
         return
 
-    if data == "search_workers":
-        context.user_data.clear()
-        context.user_data["flow"] = "worker_search_specialty"
-        await q.message.reply_text("چه تخصصی را جستجو میکنی ؟")
-        return
-
+    # --- ثبت آگهی استخدام (کارفرما) ---
     if data == "new_job":
+        if not user["name"]:
+            context.user_data["reg_role"] = "employer"
+            context.user_data["flow"] = "register_name"
+            await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
+            return
         context.user_data.clear()
         context.user_data["flow"] = "job_title"
         await q.message.reply_text("عنوان آگهی استخدام را بنویسید:")
+        return
+
+    # --- جستجوی کارگر (کارفرما) ---
+    if data == "search_workers":
+        if not user["name"]:
+            context.user_data["reg_role"] = "employer"
+            context.user_data["flow"] = "register_name"
+            await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
+            return
+        context.user_data.clear()
+        context.user_data["flow"] = "worker_search_specialty"
+        await q.message.reply_text("چه تخصصی را جستجو میکنی ؟")
         return
 
     # ---------- مشاهده پروفایل ----------
