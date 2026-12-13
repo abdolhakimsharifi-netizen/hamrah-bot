@@ -1445,23 +1445,32 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # ---------- ۳. عکس آگهی (دیوار) ----------
     if flow == "ad_photo":
-        context.user_data["ad_photo_id"] = photo_id
-        context.user_data["flow"] = "ad_confirm"  # برگشتن به مرحله تأیید
+        ad_photos = context.user_data.get("ad_photos", [])
+        if len(ad_photos) >= 4:
+            return await update.message.reply_text("شما حداکثر ۴ عکس مجاز را اضافه کرده‌اید.")
+            
+        ad_photos.append(photo_id)
+        context.user_data["ad_photos"] = ad_photos
         
-        preview = _ad_preview(context.user_data)
-        
-        # کیبورد با دکمه‌های تغییر عکس، تأیید و لغو
-        keyboard = [
-            [InlineKeyboardButton("📷 تغییر عکس", callback_data="ad_add_photo")],
-            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
-            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
-        ]
-        
-        await update.message.reply_text(
-            "✅ عکس آگهی ثبت شد.\n\n" + preview,
-            reply_markup=InlineKeyboardMarkup(keyboard),
-            parse_mode=None
-        )
+        if len(ad_photos) < 4:
+            await update.message.reply_text(
+                f"✅ عکس ثبت شد. ({len(ad_photos)} از ۴)\n\nلطفاً عکس بعدی را ارسال کنید یا دکمه «رد کردن» را بزنید:",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
+                ]])
+            )
+        else:
+            context.user_data["flow"] = "ad_confirm"
+            preview = _ad_preview(context.user_data)
+            keyboard = [
+                [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
+                [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
+            ]
+            await update.message.reply_text(
+                f"✅ ۴ عکس با موفقیت ثبت شد.\n\n" + preview,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode=None
+            )
         return
     # ============================================================
 # قسمت ۴: تابع callbacks و main
@@ -1478,27 +1487,46 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "ignore":
         return
 
-    if data == "ad_add_photo":
-        context.user_data["flow"] = "ad_photo"
-        await q.message.reply_text(
-            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
-            ]])
-        )
+    if data.startswith("view_ad_photos:"):
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            photos = db.execute("SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)).fetchall()
+            
+        photo_ids = [p["file_id"] for p in photos]
+        
+        if not photo_ids:
+            return await q.message.reply_text("این آگهی عکسی ندارد.")
+            
+        await q.message.reply_text("📸 در حال نمایش عکس‌های آگهی...")
+        
+        # ارسال همه عکس‌ها به صورت یک آلبوم. کاربر می‌تواند روی آن‌ها کلیک کند تا بزرگ شود.
+        if len(photo_ids) == 1:
+            await q.message.reply_photo(photo=photo_ids[0])
+        else:
+            from telegram import InputMediaPhoto
+            media_group = [InputMediaPhoto(media=p) for p in photo_ids]
+            await q.message.reply_media_group(media=media_group)
         return
 
-    if data == "ad_skip_photo":
+    if data == "ad_add_photo":
         context.user_data["flow"] = "ad_confirm"
         preview = _ad_preview(context.user_data)
         keyboard = [
-            [InlineKeyboardButton("📷 افزودن عکس (اختیاری)", callback_data="ad_add_photo")],
             [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
             [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
         ]
         await q.message.reply_text(preview, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode=None)
         return
 
+    if data == "ad_skip_photo":
+        context.user_data["flow"] = "ad_confirm"
+        preview = _ad_preview(context.user_data)
+        keyboard = [
+            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
+            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
+        ]
+        await q.message.reply_text(preview, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode=None)
+        return
     # ---------- ناوبری ----------
     if data == "back_to_ad_categories":
         context.user_data["flow"] = "ad_category"
@@ -2336,6 +2364,13 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         for ad in ads:
             ad_dict = dict(ad)
+            ad_id = ad_dict["id"]
+            
+            # خواندن عکس‌های این آگهی از دیتابیس
+            with db_conn() as db:
+                photos = db.execute("SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)).fetchall()
+            photo_ids = [p["file_id"] for p in photos]
+            
             title = html.escape(ad_dict.get("title") or "بدون عنوان")
             category = html.escape(ad_dict.get("category") or "")
             subcategory = html.escape(ad_dict.get("subcategory") or "")
@@ -2344,7 +2379,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             description = html.escape(ad_dict.get("description") or "")
             contact_phone = (ad_dict.get("contact_phone") or "").strip()
             contact_telegram = (ad_dict.get("contact_telegram") or "").strip()
-            photo_id = (ad_dict.get("photo_file_id") or "").strip()
             
             text = (
                 f"📢 <b>{title}</b>\n"
@@ -2359,39 +2393,38 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if contact_telegram:
                 text += f"✈️ {html.escape(contact_telegram)}\n"
                 
+            # ساخت کیبورد
             keyboard = []
+            
+            # دکمه تماشای عکس‌ها به صورت تمام صفحه (اگر عکسی وجود داشت)
+            if photo_ids:
+                # این دکمه یک لینک است که کاربر را به پیام اول (عکس اول) می‌برد تا تمام‌صفحه شود
+                # چون تلگرام اجازه نمی‌دهد مستقیم گالری باز شود، از این روش استفاده می‌کنیم
+                keyboard.append([InlineKeyboardButton("🖼 مشاهده تمام صفحه عکس‌ها", callback_data=f"view_ad_photos:{ad_id}")])
+                
+            # دکمه ارتباط با آگهی دهنده
             if contact_telegram:
                 tg_uname = contact_telegram.replace("@", "").strip()
                 if re.fullmatch(r"[A-Za-z0-9_]{4,32}", tg_uname):
                     keyboard.append([InlineKeyboardButton("💬 راه ارتباطی", url=f"https://t.me/{tg_uname}")])
+                    
             reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
 
-            # 👇 بخش جدید: اگر عکس وجود داشت، آگهی را با عکس بفرست
-            if photo_id:
+            # ارسال آگهی: اگر عکس داشت، اولین عکس با متن (کپشن) ارسال می‌شود
+            if photo_ids:
                 try:
                     await q.message.reply_photo(
-                        photo=photo_id,
+                        photo=photo_ids[0],
                         caption=text,
                         reply_markup=reply_markup,
                         parse_mode="HTML"
                     )
-                    continue # برو سراغ آگهی بعدی
+                    continue
                 except Exception as e:
-                    logger.exception("send photo ad failed: %s", e)
-                    # اگر ارسال عکس خطا داد، به عنوان متن ارسال می‌شود
+                    logger.exception("send photo failed: %s", e)
             
-            # اگر عکس نداشت یا ارسال عکس خطا داد، به صورت متن بفرست
-            try:
-                await q.message.reply_text(text, reply_markup=reply_markup, parse_mode="HTML")
-            except Exception as e:
-                logger.exception("send text ad failed: %s", e)
-                await q.message.reply_text(
-                    f"📢 {ad_dict.get('title','')}\n"
-                    f"📂 {ad_dict.get('category','')} - {ad_dict.get('subcategory','')}\n"
-                    f"📍 {ad_dict.get('city','')}\n"
-                    f"💰 {ad_dict.get('price','')}\n"
-                    f"📝 {ad_dict.get('description','')}"
-                )
+            # اگر عکسی نداشت، فقط متن ارسال شود
+            await q.message.reply_text(text, reply_markup=reply_markup, parse_mode="HTML")
                 
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
