@@ -1466,7 +1466,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "ignore":
         return
 
-        if data == "ad_add_photo":
+    if data == "ad_add_photo":
         context.user_data["flow"] = "ad_photo"
         await q.message.reply_text(
             "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):\n"
