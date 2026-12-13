@@ -2069,10 +2069,16 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "confirm_ad":
         d = context.user_data
+        if not user["name"]:
+            await q.message.reply_text(
+                "⚠️ برای ثبت آگهی، ابتدا باید پروفایل خود را تکمیل کنید.\n"
+                "لطفاً از منوی اصلی گزینه «تکمیل پروفایل / ثبت‌نام» را انتخاب کنید.",
+                reply_markup=main_keyboard(),
+            )
+            return
         ad_phone = (d.get("ad_phone", "") or "").strip()
         ad_telegram = (d.get("ad_telegram", "") or "").strip()
         try:
-            # ... ادامه کد ذخیره آگهی
             with db_conn() as db:
                 cur = db.execute(
                     "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
@@ -2087,7 +2093,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.message.reply_text(f"❌ خطا در ذخیره آگهی: {e}")
             return
 
-                if ADMIN_ID:
+        if ADMIN_ID:
             admin_text = (
                 f"📢 <b>آگهی جدید برای تأیید</b>\n\n"
                 f"🆔 <code>{ad_id}</code>\n"
@@ -2539,51 +2545,57 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text(preview, reply_markup=_job_confirm_keyboard(), parse_mode="HTML")
         return
 
-    if data == "confirm_ad":
+    if data == "confirm_job":
         d = context.user_data
-        ad_phone = (d.get("ad_phone", "") or "").strip()
-        ad_telegram = (d.get("ad_telegram", "") or "").strip()
-        
+        if not user["name"]:
+            await q.message.reply_text("⚠️ برای ثبت آگهی استخدام، ابتدا باید پروفایل خود را تکمیل کنید.\nلطفاً از منوی اصلی گزینه «تکمیل پروفایل / ثبت‌نام» را انتخاب کنید.", reply_markup=main_keyboard())
+            return
+
+        job_contact = (d.get("job_contact", "") or "").strip()
+        job_telegram = (d.get("job_telegram", "") or "").strip()
+
         try:
             with db_conn() as db:
                 cur = db.execute(
-                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
-                    (uid, d.get("ad_category", "نامشخص"), d.get("ad_subcategory", "نامشخص"),
-                     d.get("ad_title", "بدون عنوان"), d.get("ad_description", "بدون توضیحات"),
-                     d.get("ad_price", "توافقی"), d.get("ad_city", "نامشخص"),
-                     ad_phone, ad_telegram),
+                    "INSERT INTO jobs(employer_id, title, description, specialty, category, city, headcount, cooperation, wage, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending')",
+                    (uid, d.get("job_title", "بدون عنوان"), d.get("job_description", "بدون توضیحات"),
+                     d.get("job_specialty", "نامشخص"), d.get("job_category", "عمومی"),
+                     d.get("job_city", "نامشخص"), d.get("job_count", 1), d.get("job_cooperation", "توافقی"),
+                     d.get("job_wage", "توافقی"), job_contact, job_telegram),
                 )
-                ad_id = cur.lastrowid
+                job_id = cur.lastrowid
         except Exception as e:
-            logger.exception("DB error saving ad: %s", e)
+            logger.exception("DB error saving job: %s", e)
             await q.message.reply_text(f"❌ خطا در ذخیره آگهی: {e}")
             return
 
         if ADMIN_ID:
             admin_text = (
-                f"📢 <b>آگهی جدید برای تأیید</b>\n\n"
-                f"🆔 <code>{ad_id}</code>\n"
+                f"📢 <b>آگهی استخدام جدید برای تأیید</b>\n\n"
+                f"🆔 <code>{job_id}</code>\n"
                 f"👤 {html.escape(q.from_user.full_name)} (ID: <code>{tg_uid}</code>)\n"
-                f"📂 {html.escape(d.get('ad_category',''))} - {html.escape(d.get('ad_subcategory',''))}\n"
-                f"📝 {html.escape(d.get('ad_title',''))}\n"
-                f"📄 {html.escape(d.get('ad_description',''))}\n"
-                f"💰 {html.escape(d.get('ad_price',''))}\n"
-                f"📍 {html.escape(d.get('ad_city',''))}\n"
-                f"📞 {html.escape(ad_phone or 'ثبت نشده')}\n"
-                f"✈️ {html.escape(ad_telegram or 'ثبت نشده')}\n"
+                f"📝 {html.escape(d.get('job_title',''))}\n"
+                f"📄 {html.escape(d.get('job_description',''))}\n"
+                f"🧰 {html.escape(d.get('job_specialty',''))}\n"
+                f"📍 {html.escape(d.get('job_city',''))}\n"
+                f"👥 {d.get('job_count','')}\n"
+                f"💼 {html.escape(d.get('job_cooperation',''))}\n"
+                f"💰 {html.escape(d.get('job_wage',''))}\n"
+                f"📞 {html.escape(job_contact or 'ثبت نشده')}\n"
+                f"✈️ {html.escape(job_telegram or 'ثبت نشده')}\n"
             )
             admin_kb = InlineKeyboardMarkup([[
-                InlineKeyboardButton("✅ تأیید و انتشار", callback_data=f"approve_ad:{ad_id}"),
-                InlineKeyboardButton("❌ رد آگهی", callback_data=f"reject_ad:{ad_id}"),
+                InlineKeyboardButton("✅ تأیید و انتشار", callback_data=f"approve_job:{job_id}"),
+                InlineKeyboardButton("❌ رد آگهی", callback_data=f"reject_job:{job_id}"),
             ]])
             try:
                 await context.bot.send_message(chat_id=ADMIN_ID, text=admin_text, reply_markup=admin_kb, parse_mode="HTML")
             except Exception:
-                logger.exception("Failed to send ad %s to admin", ad_id)
+                logger.exception("Failed to send job %s to admin", job_id)
 
         context.user_data.clear()
         await q.message.reply_text(
-            "✅ آگهی شما ثبت شد و برای بررسی به اپراتور ارسال شد.\n"
+            "✅ آگهی استخدام شما ثبت شد و برای بررسی به اپراتور ارسال شد.\n"
             "پس از تأیید، آگهی شما منتشر خواهد شد.",
             reply_markup=main_keyboard(),
         )
