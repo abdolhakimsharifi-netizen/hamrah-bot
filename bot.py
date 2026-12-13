@@ -1033,6 +1033,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             d.get("reg_resume", ""),
             d.get("reg_phone_public", True),
             d.get("reg_telegram_public", True),
+            d.get("reg_role", "worker") # 👈 این خط اضافه شد
         )
         context.user_data.clear()
         await update.message.reply_text(
