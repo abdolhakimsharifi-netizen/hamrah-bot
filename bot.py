@@ -1407,12 +1407,16 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     flow = context.user_data.get("flow")
-    if flow not in ("profile_photo", "portfolio_photo"):
+    
+    # فقط اگر در یکی از این مراحل باشیم، عکس را پردازش کن
+    if flow not in ("profile_photo", "portfolio_photo", "ad_photo"):
         return
+        
     photo_id = update.message.photo[-1].file_id
     user = get_or_create_user(PLATFORM, update.effective_user.id)
     uid = user["id"]
 
+    # ---------- ۱. عکس پروفایل ----------
     if flow == "profile_photo":
         with db_conn() as db:
             db.execute(
@@ -1427,24 +1431,32 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("✅ عکس پروفایلت ثبت شد.", reply_markup=main_keyboard())
         return
 
-    caption = context.user_data.pop("portfolio_caption", "نمونه‌کار")
-    with db_conn() as db:
-        db.execute(
-            "INSERT INTO portfolio(user_id,file_id,caption) VALUES(?,?,?)",
-            (uid, photo_id, caption),
-        )
-    context.user_data.pop("flow", None)
-    await update.message.reply_text("✅ نمونه‌کارت ثبت شد.", reply_markup=main_keyboard())
+    # ---------- ۲. عکس نمونه‌کار ----------
+    if flow == "portfolio_photo":
+        caption = context.user_data.pop("portfolio_caption", "نمونه‌کار")
+        with db_conn() as db:
+            db.execute(
+                "INSERT INTO portfolio(user_id,file_id,caption) VALUES(?,?,?)",
+                (uid, photo_id, caption),
+            )
+        context.user_data.pop("flow", None)
+        await update.message.reply_text("✅ نمونه‌کارت ثبت شد.", reply_markup=main_keyboard())
+        return
 
+    # ---------- ۳. عکس آگهی (دیوار) ----------
     if flow == "ad_photo":
         context.user_data["ad_photo_id"] = photo_id
-        context.user_data["flow"] = "ad_confirm"
+        context.user_data["flow"] = "ad_confirm"  # برگشتن به مرحله تأیید
+        
         preview = _ad_preview(context.user_data)
+        
+        # کیبورد با دکمه‌های تغییر عکس، تأیید و لغو
         keyboard = [
             [InlineKeyboardButton("📷 تغییر عکس", callback_data="ad_add_photo")],
             [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
             [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
         ]
+        
         await update.message.reply_text(
             "✅ عکس آگهی ثبت شد.\n\n" + preview,
             reply_markup=InlineKeyboardMarkup(keyboard),
