@@ -1112,7 +1112,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "ad_city_confirm"
         context.user_data["ad_city_manual"] = query
-        keyboard = [[InlineKeyboardButton(f"✏️ {query} (همین را ثبت کن)", callback_data="adcity_manual")]]
+        keyboard = [[InlineKeyboardButton(f"✏️ {query}", callback_data="adcity_manual")]]        
         for i, city in enumerate(matches):
             keyboard.append([InlineKeyboardButton(city, callback_data=f"pick:adcity:{i}")])
         await update.message.reply_text(
