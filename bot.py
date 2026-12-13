@@ -12,7 +12,7 @@ import secrets
 from datetime import datetime, timedelta
 from contextlib import contextmanager
 from pathlib import Path
-
+from translations import get_text
 from PIL import Image, ImageDraw, ImageFont
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -66,6 +66,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL DEFAULT '',
+            nationality TEXT NOT NULL DEFAULT '',
+            language TEXT NOT NULL DEFAULT 'fa',
             country TEXT NOT NULL DEFAULT '',
             category TEXT NOT NULL DEFAULT '',
             city TEXT NOT NULL DEFAULT '',
@@ -805,15 +807,27 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tg_uid = update.effective_user.id
     user = get_or_create_user(PLATFORM, tg_uid)
 
+    # اگر کاربر هنوز زبان انتخاب نکرده است
+    if not user or not user["language"]:
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
+            [InlineKeyboardButton("🇬🇧 English", callback_data="set_lang:en")],
+            [InlineKeyboardButton("🇸🇦 العربية", callback_data="set_lang:ar")],
+            [InlineKeyboardButton("🇹🇷 Türkçe", callback_data="set_lang:tr")],
+        ])
+        await target.reply_text(get_text("fa", "choose_language"), reply_markup=keyboard)
+        return
+
+    # اگر زبان قبلاً انتخاب شده بود
+    lang = user["language"]
     keyboard = list(main_keyboard().inline_keyboard)
-    if not user or not user["name"] or not user["country"] or not user["city"]:
-        keyboard.append([InlineKeyboardButton("📝 تکمیل پروفایل / ثبت‌نام",
-                                              callback_data="register_profile")])
+    if not user["name"] or not user["country"] or not user["city"]:
+        keyboard.append([InlineKeyboardButton("📝 تکمیل پروفایل / ثبت‌نام", callback_data="register_profile")])
 
     if user and user["name"]:
         welcome = f"سلام {user['name']} عزیز! 🌱\nبه همراه خوش آمدی."
     else:
-        welcome = "سلام! به «همراه» خوش اومدی. 🌱\nبرای استفاده از امکانات، از منوی زیر انتخاب کن:"
+        welcome = get_text(lang, "welcome")
 
     await target.reply_text(welcome, reply_markup=InlineKeyboardMarkup(keyboard))
 
@@ -895,13 +909,17 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ==========================================
     if flow == "register_name":
         context.user_data["reg_name"] = text[:100]
-        context.user_data["flow"] = "register_country"
+        context.user_data["flow"] = "register_nationality"
+        
         await update.message.reply_text(
-            "کشور محل زندگی خود را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:country:0"),
-                InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:country:1"),
-            ]]),
+            get_text(user["language"], "origin"),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:nationality:ایران")],
+                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:nationality:افغانستان")],
+                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:nationality:تاجیکستان")],
+                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:nationality:پاکستان")],
+                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:nationality:عراق")],
+            ])
         )
         return
 
@@ -1454,6 +1472,32 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "ignore":
         return
 
+        # --- بخش ملیت / مبدأ (سوال ۲) ---
+    if data.startswith("pick:nationality:"):
+        nat = data.split(":")[1]
+        context.user_data["reg_nationality"] = nat
+        context.user_data["flow"] = "register_country"
+        
+        await q.message.reply_text(
+            get_text(user["language"], "residence"),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:country:ایران")],
+                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:country:افغانستان")],
+                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:country:تاجیکستان")],
+                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:country:پاکستان")],
+                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:country:عراق")],
+            ])
+        )
+        return
+
+    # --- بخش کشور محل سکونت (سوال ۳) ---
+    if data.startswith("pick:country:"):
+        country = data.split(":")[1]
+        context.user_data["reg_country"] = country
+        context.user_data["flow"] = "register_city_search"
+        await q.message.reply_text(f"کشور «{country}» ثبت شد.\n\n{get_text(user['language'], 'city')}")
+        return
+
     # ---------- ناوبری ----------
     if data == "back_to_ad_categories":
         context.user_data["flow"] = "ad_category"
@@ -1477,9 +1521,21 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if user and user["name"] and user["country"] and user["city"]:
             await q.message.reply_text("شما قبلاً پروفایل خود را تکمیل کرده‌اید.")
             return
+        
+        # اگر زبان انتخاب نشده، برو به مرحله زبان
+        if not user["language"]:
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
+                [InlineKeyboardButton("🇬🇧 English", callback_data="set_lang:en")],
+                [InlineKeyboardButton("🇸🇦 العربية", callback_data="set_lang:ar")],
+                [InlineKeyboardButton("🇹🇷 Türkçe", callback_data="set_lang:tr")],
+            ])
+            await q.message.reply_text(get_text("fa", "choose_language"), reply_markup=keyboard)
+            return
+
         context.user_data.clear()
         context.user_data["flow"] = "register_name"
-        await q.message.reply_text("برای ساخت پروفایل، نام و نام خانوادگی خود را بنویسید:")
+        await q.message.reply_text(get_text(user["language"], "welcome"))
         return
 
     if data == "my_profile":
@@ -1892,6 +1948,29 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "لطفاً دسته‌بندی آگهی خود را انتخاب کنید:",
             reply_markup=ad_category_keyboard(),
         )
+        return
+
+    if data.startswith("set_lang:"):
+        lang = data.split(":")[1]
+        
+        # اگر کاربر زبان غیر از فارسی را زد
+        if lang != "fa":
+            await q.message.reply_text(
+                "⏳ این زبان هنوز در دسترس نیست.\n"
+                "🌍 پشتیبانی از زبان‌های بیشتر به‌تدریج اضافه می‌شود.\n"
+                "در حال حاضر زبان شما روی فارسی تنظیم شد.",
+                reply_markup=main_keyboard()
+            )
+            lang = "fa"
+        else:
+            await q.message.reply_text(get_text(lang, "lang_selected"), reply_markup=main_keyboard())
+
+        with db_conn() as db:
+            db.execute("UPDATE users SET language=? WHERE id=?", (lang, uid))
+        
+        # هدایت به ثبت‌نام
+        context.user_data["flow"] = "register_name"
+        await q.message.reply_text(get_text(lang, "welcome"))
         return
 
     if data.startswith("adcat:"):
