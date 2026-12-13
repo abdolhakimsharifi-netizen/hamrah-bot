@@ -778,15 +778,15 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
     img.save(out, format="JPEG", quality=95)
     out.seek(0)
 
-    # --- ساخت دکمه‌های شیشه‌ای ---
-    keyboard = [[InlineKeyboardButton("🏠 منوی اصلی", callback_data="main_menu")]]
-    
-    # دکمه ویرایش فقط برای صاحب پروفایل
+    # 👇 ساخت دکمه‌ها در یک ردیف (کنار هم) 👇
+    row = []
+    row.append(InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"))
     if owner_view:
-        keyboard.append([InlineKeyboardButton("✏️ ویرایش پروفایل", callback_data="profile_edit")])
-        
-    # دکمه نمونه‌کارها برای همه
-    keyboard.append([InlineKeyboardButton("🖼 نمایش نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")])
+        row.append(InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"))
+    row.append(InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}"))
+    
+    keyboard = [row] # قرار دادن همه دکمه‌ها در یک ردیف
+    # 👆 پایان کد جدید 👆
 
     try:
         await message.reply_photo(photo=out, reply_markup=InlineKeyboardMarkup(keyboard))
