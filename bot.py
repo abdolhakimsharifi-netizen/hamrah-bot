@@ -12,7 +12,7 @@ import secrets
 from datetime import datetime, timedelta
 from contextlib import contextmanager
 from pathlib import Path
-from translations import get_text
+
 from PIL import Image, ImageDraw, ImageFont
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
