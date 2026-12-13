@@ -1725,7 +1725,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ---------- pick: country / category / city / specialty ----------
-        # --- بخش کشور محل سکونت (سوال ۳) ---
     if data.startswith("pick:country:"):
         parts = data.split(":", 2)
         country = parts[2] if len(parts) > 2 else ""
@@ -1738,7 +1737,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"نام شهر محل سکونت خود را بنویسید:"
         )
         return
-
     if data.startswith("pick:category:"):
         idx = int(data.split(":")[2])
         chosen = CATEGORIES[idx]
