@@ -1500,13 +1500,13 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data.startswith("show_portfolio:"):
         try:
-        target_uid = int(data.split(":", 1)[1])
-    except (ValueError, IndexError):
-        return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
-    
-    # فراخوانی تابعی که از قبل برای نمایش نمونه‌کارها نوشته بودیم
-    await show_portfolio(q.message, target_uid)
-    return
+            target_uid = int(data.split(":", 1)[1])
+        except (ValueError, IndexError):
+            return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
+        
+        # فراخوانی تابعی که از قبل برای نمایش نمونه‌کارها نوشته بودیم
+        await show_portfolio(q.message, target_uid)
+        return
 
     if data.startswith("view_ad_photos:"):
         ad_id = int(data.split(":")[1])
