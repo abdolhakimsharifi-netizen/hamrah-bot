@@ -183,6 +183,7 @@ def init_db():
             city TEXT NOT NULL,
             contact_phone TEXT NOT NULL DEFAULT '',
             contact_telegram TEXT NOT NULL DEFAULT '',
+            photo_file_id TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
@@ -1434,6 +1435,22 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     context.user_data.pop("flow", None)
     await update.message.reply_text("✅ نمونه‌کارت ثبت شد.", reply_markup=main_keyboard())
+
+    if flow == "ad_photo":
+        context.user_data["ad_photo_id"] = photo_id
+        context.user_data["flow"] = "ad_confirm"
+        preview = _ad_preview(context.user_data)
+        keyboard = [
+            [InlineKeyboardButton("📷 تغییر عکس", callback_data="ad_add_photo")],
+            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
+            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
+        ]
+        await update.message.reply_text(
+            "✅ عکس آگهی ثبت شد.\n\n" + preview,
+            reply_markup=InlineKeyboardMarkup(keyboard),
+            parse_mode=None
+        )
+        return
     # ============================================================
 # قسمت ۴: تابع callbacks و main
 # ============================================================
@@ -1447,6 +1464,28 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = user["id"]
 
     if data == "ignore":
+        return
+
+        if data == "ad_add_photo":
+        context.user_data["flow"] = "ad_photo"
+        await q.message.reply_text(
+            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):\n"
+            "اگر نمی‌خواهید عکس اضافه کنید، روی «رد کردن» بزنید.",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
+            ]])
+        )
+        return
+
+    if data == "ad_skip_photo":
+        context.user_data["flow"] = "ad_confirm"
+        preview = _ad_preview(context.user_data)
+        keyboard = [
+            [InlineKeyboardButton("📷 افزودن عکس (اختیاری)", callback_data="ad_add_photo")],
+            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
+            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
+        ]
+        await q.message.reply_text(preview, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode=None)
         return
 
     # ---------- ناوبری ----------
@@ -2083,35 +2122,46 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "skip_ad_telegram":
         context.user_data["ad_telegram"] = ""
         context.user_data["flow"] = "ad_confirm"
-        await q.message.reply_text(
-            _ad_preview(context.user_data),
-            reply_markup=_ad_confirm_keyboard(),
-        )
+        preview = _ad_preview(context.user_data)
+        
+        # کیبورد جدید با دکمه عکس
+        keyboard = [
+            [InlineKeyboardButton("📷 افزودن عکس (اختیاری)", callback_data="ad_add_photo")],
+            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
+            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
+        ]
+        await update.message.reply_text(preview, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode=None)
         return
 
     if data == "use_my_ad_telegram":
         username = q.from_user.username
         context.user_data["ad_telegram"] = f"@{username}" if username else ""
         context.user_data["flow"] = "ad_confirm"
-        await q.message.reply_text(
-            _ad_preview(context.user_data),
-            reply_markup=_ad_confirm_keyboard(),
-        )
+        preview = _ad_preview(context.user_data)
+        
+        # کیبورد جدید با دکمه عکس
+        keyboard = [
+            [InlineKeyboardButton("📷 افزودن عکس (اختیاری)", callback_data="ad_add_photo")],
+            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
+            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
+        ]
+        await update.message.reply_text(preview, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode=None)
         return
 
     if data == "confirm_ad":
         d = context.user_data
         ad_phone = (d.get("ad_phone", "") or "").strip()
         ad_telegram = (d.get("ad_telegram", "") or "").strip()
+        ad_photo_id = (d.get("ad_photo_id", "") or "").strip()
+        
         try:
-            # ... ادامه کد ذخیره آگهی
             with db_conn() as db:
                 cur = db.execute(
-                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
+                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, photo_file_id, status) VALUES(?,?,?,?,?,?,?,?,?,?,'pending')",
                     (uid, d.get("ad_category", "نامشخص"), d.get("ad_subcategory", "نامشخص"),
                      d.get("ad_title", "بدون عنوان"), d.get("ad_description", "بدون توضیحات"),
                      d.get("ad_price", "توافقی"), d.get("ad_city", "نامشخص"),
-                     ad_phone, ad_telegram),
+                     ad_phone, ad_telegram, ad_photo_id),
                 )
                 ad_id = cur.lastrowid
         except Exception as e:
@@ -2137,7 +2187,21 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("❌ رد آگهی", callback_data=f"reject_ad:{ad_id}"),
             ]])
             try:
-                await context.bot.send_message(chat_id=ADMIN_ID, text=admin_text, reply_markup=admin_kb, parse_mode="HTML")
+                if ad_photo_id:
+                    await context.bot.send_photo(
+                        chat_id=ADMIN_ID,
+                        photo=ad_photo_id,
+                        caption=admin_text,
+                        reply_markup=admin_kb,
+                        parse_mode="HTML"
+                    )
+                else:
+                    await context.bot.send_message(
+                        chat_id=ADMIN_ID,
+                        text=admin_text,
+                        reply_markup=admin_kb,
+                        parse_mode="HTML"
+                    )
             except Exception:
                 logger.exception("Failed to send ad %s to admin", ad_id)
 
@@ -2250,15 +2314,19 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if idx < 0 or idx >= len(values):
             return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         query = values[idx]
+        
         with db_conn() as db:
             ads = db.execute(
                 "SELECT * FROM ads WHERE status='approved' AND (title LIKE ? OR description LIKE ? OR subcategory LIKE ? OR category LIKE ?) ORDER BY created_at DESC LIMIT 20",
                 (f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
             ).fetchall()
+            
         if not ads:
             await q.message.reply_text(f"هیچ آگهی تأییدشده‌ای با عبارت «{query}» پیدا نشد.", reply_markup=main_keyboard())
             return
+            
         await q.message.reply_text(f"🔎 {len(ads)} آگهی برای «{query}» پیدا شد:")
+        
         for ad in ads:
             ad_dict = dict(ad)
             title = html.escape(ad_dict.get("title") or "بدون عنوان")
@@ -2269,6 +2337,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             description = html.escape(ad_dict.get("description") or "")
             contact_phone = (ad_dict.get("contact_phone") or "").strip()
             contact_telegram = (ad_dict.get("contact_telegram") or "").strip()
+            photo_id = (ad_dict.get("photo_file_id") or "").strip()
+            
             text = (
                 f"📢 <b>{title}</b>\n"
                 f"━━━━━━━━━━━━━━\n"
@@ -2281,19 +2351,43 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 text += f"📞 <code>{html.escape(contact_phone)}</code>\n"
             if contact_telegram:
                 text += f"✈️ {html.escape(contact_telegram)}\n"
+                
             keyboard = []
             if contact_telegram:
                 tg_uname = contact_telegram.replace("@", "").strip()
                 if re.fullmatch(r"[A-Za-z0-9_]{4,32}", tg_uname):
                     keyboard.append([InlineKeyboardButton("💬 راه ارتباطی", url=f"https://t.me/{tg_uname}")])
+            reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
+
+            # 👇 بخش جدید: اگر عکس وجود داشت، آگهی را با عکس بفرست
+            if photo_id:
+                try:
+                    await q.message.reply_photo(
+                        photo=photo_id,
+                        caption=text,
+                        reply_markup=reply_markup,
+                        parse_mode="HTML"
+                    )
+                    continue # برو سراغ آگهی بعدی
+                except Exception as e:
+                    logger.exception("send photo ad failed: %s", e)
+                    # اگر ارسال عکس خطا داد، به عنوان متن ارسال می‌شود
+            
+            # اگر عکس نداشت یا ارسال عکس خطا داد، به صورت متن بفرست
             try:
-                await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard) if keyboard else None, parse_mode="HTML")
+                await q.message.reply_text(text, reply_markup=reply_markup, parse_mode="HTML")
             except Exception as e:
-                logger.exception("send failed: %s", e)
-                await q.message.reply_text(f"📢 {ad_dict.get('title','')}\n📂 {ad_dict.get('category','')} - {ad_dict.get('subcategory','')}\n📍 {ad_dict.get('city','')}\n💰 {ad_dict.get('price','')}\n📝 {ad_dict.get('description','')}")
+                logger.exception("send text ad failed: %s", e)
+                await q.message.reply_text(
+                    f"📢 {ad_dict.get('title','')}\n"
+                    f"📂 {ad_dict.get('category','')} - {ad_dict.get('subcategory','')}\n"
+                    f"📍 {ad_dict.get('city','')}\n"
+                    f"💰 {ad_dict.get('price','')}\n"
+                    f"📝 {ad_dict.get('description','')}"
+                )
+                
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
-
     # ---------- منوی اصلی ----------
     if data == "browse_jobs":
         context.user_data.clear()
