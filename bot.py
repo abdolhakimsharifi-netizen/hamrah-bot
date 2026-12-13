@@ -804,7 +804,6 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
 
 # ---------- /start ----------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # تعیین پیام هدف
     if update.message:
         target = update.message
     elif update.callback_query and update.callback_query.message:
@@ -812,32 +811,18 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         return
 
-    # بررسی لینک پورتفولیو
-    if context.args and context.args[0].startswith("portfolio_"):
-        try:
-            uid = int(context.args[0].split("_", 1)[1])
-        except (ValueError, IndexError):
-            await target.reply_text("لینک نامعتبر است.")
-            return
-        await show_portfolio(target, uid)
-        return
-
-    # پاک کردن وضعیت قبلی و گرفتن اطلاعات کاربر
     context.user_data.clear()
     tg_uid = update.effective_user.id
     user = get_or_create_user(PLATFORM, tg_uid)
 
-    # ساخت منوی اصلی
     keyboard = list(main_keyboard().inline_keyboard)
     
-    # اگر کاربر پروفایل نداشت، دکمه ثبت‌نام را اضافه کن
     if not user or not user["name"]:
         keyboard.append([InlineKeyboardButton("📝 تکمیل پروفایل / ثبت‌نام", callback_data="register_profile")])
         welcome = "سلام! به «همراه» خوش آمدید. 🌱\nلطفاً از منوی زیر یک گزینه را انتخاب کنید:"
     else:
         welcome = f"سلام {user['name']} عزیز! 🌱\nبه همراه خوش آمدی."
 
-    # نمایش منو
     await target.reply_text(welcome, reply_markup=InlineKeyboardMarkup(keyboard))
 
 
