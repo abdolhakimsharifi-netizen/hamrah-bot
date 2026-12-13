@@ -912,8 +912,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
-            "شهر مورد نظر را از فهرست زیر انتخاب کنید:\n"
-            "اگر شهر شما در لیست نیست، گزینه اول (همان متن تایپ شده) را بزنید.",
+            "شهر مورد نظر را از فهرست زیر انتخاب کنید:",
             reply_markup=choices_keyboard("city", matches),
         )
         return
