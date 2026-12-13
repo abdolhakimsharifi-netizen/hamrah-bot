@@ -2398,35 +2398,38 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if contact_telegram:
                 text += f"✈️ {html.escape(contact_telegram)}\n"
                 
-            # ساخت کیبورد
+            # ساخت کیبورد برای زیر آلبوم
             keyboard = []
-            
-            # دکمه تماشای عکس‌ها به صورت تمام صفحه
-            if len(photo_ids) > 1:
-                keyboard.append([InlineKeyboardButton("🖼 مشاهده تمام صفحه عکس‌ها", callback_data=f"view_ad_photos:{ad_id}")])
-                
-            # دکمه ارتباط با آگهی دهنده
             if contact_telegram:
                 tg_uname = contact_telegram.replace("@", "").strip()
                 if re.fullmatch(r"[A-Za-z0-9_]{4,32}", tg_uname):
                     keyboard.append([InlineKeyboardButton("💬 راه ارتباطی", url=f"https://t.me/{tg_uname}")])
-                    
             reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
 
-            # ارسال آگهی: اگر عکس داشت، اولین عکس با متن (کپشن) ارسال می‌شود
+            # 👇 ارسال آگهی دقیقاً مثل تصویر (آلبوم با کپشن)
             if photo_ids:
                 try:
-                    await q.message.reply_photo(
-                        photo=photo_ids[0],
-                        caption=text,
-                        reply_markup=reply_markup,
-                        parse_mode="HTML"
-                    )
-                    continue
+                    if len(photo_ids) == 1:
+                        # اگر فقط ۱ عکس داشت
+                        await q.message.reply_photo(
+                            photo=photo_ids[0], caption=text, reply_markup=reply_markup, parse_mode="HTML"
+                        )
+                    else:
+                        # اگر چند عکس داشت (آلبوم)
+                        from telegram import InputMediaPhoto
+                        media_group = [
+                            InputMediaPhoto(media=p, caption=text if i == 0 else "", parse_mode="HTML") 
+                            for i, p in enumerate(photo_ids)
+                        ]
+                        await q.message.reply_media_group(media=media_group)
+                        # چون تلگرام اجازه نمی‌دهد روی آلبوم دکمه بگذاریم، دکمه را جداگانه می‌فرستیم
+                        if reply_markup:
+                            await q.message.reply_text("برای ارتباط با آگهی دهنده کلیک کنید:", reply_markup=reply_markup)
+                    continue # برو سراغ آگهی بعدی
                 except Exception as e:
-                    logger.exception("send photo failed: %s", e)
+                    logger.exception("send ad album failed: %s", e)
             
-            # اگر عکسی نداشت، فقط متن ارسال شود
+            # اگر آگهی عکس نداشت، فقط متن بفرست
             await q.message.reply_text(text, reply_markup=reply_markup, parse_mode="HTML")
                 
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
