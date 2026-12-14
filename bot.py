@@ -951,8 +951,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             user_phone = user["phone"] if user and user["phone"] else ""
             if user_phone:
                 buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
-            await update.message.reply_text(
-                "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
+                await update.message.reply_text(
+                "شماره تماس خود را بنویسید (اختیاری):",
                 reply_markup=InlineKeyboardMarkup(buttons),
             )
             return
