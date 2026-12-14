@@ -2558,7 +2558,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         chosen = values[idx]
         context.user_data["worker_specialty"] = chosen
         context.user_data["flow"] = "worker_search_city"
-        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nحالا نام شهر را بنویسید:")
+        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nلطفاً نام شهر را بنویسید:")        
         return
 
     if data.startswith("pick:jobspec:"):
