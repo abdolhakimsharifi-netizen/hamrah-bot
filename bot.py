@@ -1911,7 +1911,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
             await q.message.reply_text(
                 f"شهر «{chosen}» ثبت شد.\n\n"
-                "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
+                "شماره تماس خود را بنویسید (اختیاری):",
                 reply_markup=InlineKeyboardMarkup(buttons),
             )
         else:
