@@ -778,14 +778,20 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
     img.save(out, format="JPEG", quality=95)
     out.seek(0)
 
-    # 👇 ساخت دکمه‌ها در یک ردیف (کنار هم) 👇
-    row = []
-    row.append(InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"))
+    # 👇 ساخت دکمه‌ها بر اساس حالت نمایش 👇
     if owner_view:
-        row.append(InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"))
-    row.append(InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}"))
-    
-    keyboard = [row] # قرار دادن همه دکمه‌ها در یک ردیف
+        # صاحب پروفایل: ۳ دکمه (منو اصلی، ویرایش، نمونه‌کارها)
+        keyboard = [
+            [InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu")],
+            [InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit")],
+            [InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")]
+        ]
+    else:
+        # بازدیدکننده (کارفرما): ۲ دکمه (راه‌های ارتباطی، نمونه‌کارها)
+        keyboard = [
+            [InlineKeyboardButton("📞 راه‌های ارتباطی", callback_data=f"show_contact:{user_id}")],
+            [InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")]
+        ]
     # 👆 پایان کد جدید 👆
 
     try:
@@ -1496,6 +1502,38 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = user["id"]
 
     if data == "ignore":
+        return
+
+    if data.startswith("show_contact:"):
+        try:
+            target_uid = int(data.split(":", 1)[1])
+        except (ValueError, IndexError):
+            return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
+        
+        with db_conn() as db:
+            target_user = db.execute("SELECT * FROM users WHERE id=?", (target_uid,)).fetchone()
+        
+        if not target_user:
+            return await q.message.reply_text("❌ اطلاعات این کاربر پیدا نشد.")
+        
+        phone = target_user["phone"] or "ثبت نشده"
+        telegram = target_user["telegram_username"] or "ثبت نشده"
+        
+        # بررسی عمومی بودن شماره و آیدی (اگر کارفرما باشد، همیشه نمایش داده می‌شود)
+        phone_public = bool(target_user["phone_public"]) or (tg_uid == target_uid)
+        tg_public = bool(target_user["telegram_public"]) or (tg_uid == target_uid)
+        
+        phone_display = phone if phone_public else "🔒 مخفی"
+        tg_display = telegram if tg_public else "🔒 مخفی"
+        
+        contact_text = (
+            f"📞 راه‌های ارتباطی:\n\n"
+            f"👤 نام: {target_user['name']}\n"
+            f"📞 شماره تماس: {phone_display}\n"
+            f"✈️ آیدی تلگرام: {tg_display}"
+        )
+        
+        await q.message.reply_text(contact_text)
         return
 
     if data.startswith("show_portfolio:"):
