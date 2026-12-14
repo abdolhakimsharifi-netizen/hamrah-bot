@@ -1065,7 +1065,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             matches.insert(0, text)
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
-            "شهر مورد نظر را انتخاب کنید (گزینه اول همان متن تایپ‌شده شماست):",
+            "شهر مورد نظر را انتخاب کنید:",
             reply_markup=choices_keyboard("editcity", matches),
         )
         return
@@ -2014,11 +2014,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if user_phone:
             buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
         await q.message.reply_text(
-            "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
+            "شماره تماس خود را بنویسید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
-
+        
     if data == "use_my_reg_phone":
         context.user_data["reg_phone"] = user["phone"]
         context.user_data["flow"] = "register_phone_visibility"
