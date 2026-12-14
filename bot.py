@@ -2496,7 +2496,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data["flow"] = "register_name"
             await q.message.reply_text(
                 "برای استفاده از این بخش، پروفایل خود را تکمیل کنید.\n"
-                "این کار فقط چند دقیقه طول می‌کشد و به ما کمک می‌کند\n"
+                "این کار فقط چند لحظه طول می‌کشد و به ما کمک می‌کند\n"
                 "تا بهترین شغل‌ها را به شما پیشنهاد دهیم.\n\n"
                 "لطفاً نام و نام خانوادگی خود را بنویسید:"
             )
