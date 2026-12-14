@@ -2683,6 +2683,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         specialty = context.user_data.get("worker_specialty", "")
 
         with db_conn() as db:
+            # ۱. تطابق مستقیم
             workers = db.execute(
                 "SELECT DISTINCT u.id FROM users u "
                 "JOIN specialties s ON s.user_id=u.id "
@@ -2692,6 +2693,29 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "LIMIT 10",
                 (chosen_city, f"%{specialty}%"),
             ).fetchall()
+
+            # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
+            if not workers:
+                # خواندن همه کارگران این شهر
+                all_workers = db.execute(
+                    "SELECT DISTINCT u.id, u.name, s.title FROM users u "
+                    "JOIN specialties s ON s.user_id=u.id "
+                    "WHERE lower(u.city)=lower(?) "
+                    "AND u.name != '' AND u.role = 'worker'",
+                    (chosen_city,),
+                ).fetchall()
+
+                # پیدا کردن تخصص‌های هم‌خانواده با الگوریتم Fuzzy
+                matched_specialties = catalog_matches("specialties", "", "", specialty, limit=10)
+                matched_set = set(s.lower() for s in matched_specialties)
+                
+                # فیلتر کردن کارگرانی که تخصص آن‌ها با تخصص‌های مشابه همخوانی دارد
+                matched_ids = set()
+                for w in all_workers:
+                    if w["title"] and any(m in w["title"].lower() for m in matched_set):
+                        matched_ids.add(w["id"])
+                
+                workers = [{"id": wid} for wid in list(matched_ids)[:10]]
 
         context.user_data.pop("flow", None)
 
@@ -2706,12 +2730,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
         )
 
-        # 👇 تغییر اصلی: به جای ساختن کارت، تابع رزومه را برای هر کارگر صدا می‌زنیم 👇
         for w in workers:
             target_user_id = w["id"]
-            # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود
+            # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود و به جای منو، راه‌های ارتباطی باشد
             await send_profile(q.message, target_user_id, owner_view=False)
-            
+
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
     # ---------- تکمیل جریان آگهی استخدام ----------
