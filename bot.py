@@ -822,13 +822,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tg_uid = update.effective_user.id
     user = get_or_create_user(PLATFORM, tg_uid)
 
+    # 👇 دیگر دکمه ثبت‌نام به منو اضافه نمی‌شود
     keyboard = list(main_keyboard().inline_keyboard)
     
-    if not user or not user["name"]:
-        keyboard.append([InlineKeyboardButton("📝 تکمیل پروفایل / ثبت‌نام", callback_data="register_profile")])
-        welcome = "سلام! به «همراه» خوش آمدید. 🌱\nلطفاً از منوی زیر یک گزینه را انتخاب کنید:"
-    else:
+    if user and user["name"]:
         welcome = f"سلام {user['name']} عزیز! 🌱\nبه همراه خوش آمدی."
+    else:
+        welcome = "سلام! به «همراه» خوش آمدید. 🌱\nلطفاً از منوی زیر یک گزینه را انتخاب کنید."
 
     await target.reply_text(welcome, reply_markup=InlineKeyboardMarkup(keyboard))
 
