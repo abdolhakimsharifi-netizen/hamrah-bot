@@ -2473,8 +2473,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["flow"] = "job_title"
         await q.message.reply_text(
             "عنوان آگهی استخدام را بنویسید:\n"
-            "مثلاً: استخدام جوشکار آرگون، نیاز به برنامه‌نویس پایتون، استخدام منشی خانم"
-        )        
+            "مثلاً: «استخدام جوشکار آرگون»، «نیاز به دیوار چین آجر»، «استخدام منشی خانم»"
+        ) 
         return
 
     if data == "new_ad":
