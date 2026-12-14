@@ -2158,11 +2158,12 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "skip_ad_phone":
         context.user_data["ad_phone"] = ""
         context.user_data["flow"] = "ad_telegram"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_telegram")]]
+        # دکمه «مایل نیستم» حذف شد چون باید حداقل یک راه ارتباطی (آیدی تلگرام) وجود داشته باشد
+        buttons = []
         if q.from_user.username:
             buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_ad_telegram")])
         await q.message.reply_text(
-            "آیدی تلگرام خود را وارد کنید (اختیاری):",
+            "چون شماره تلفن را ثبت نکردید، لطفاً آیدی تلگرام خود را وارد کنید:",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
@@ -2463,22 +2464,12 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "search_workers":
         context.user_data.clear()
-        if not user or not user["name"]:
-            context.user_data["reg_role"] = "employer"
-            context.user_data["flow"] = "register_name"
-            await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
-            return
         context.user_data["flow"] = "worker_search_specialty"
         await q.message.reply_text("چه تخصصی را جستجو میکنی ؟")
         return
 
     if data == "new_job":
         context.user_data.clear()
-        if not user or not user["name"]:
-            context.user_data["reg_role"] = "employer"
-            context.user_data["flow"] = "register_name"
-            await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
-            return
         context.user_data["flow"] = "job_title"
         await q.message.reply_text("عنوان آگهی استخدام را بنویسید:")
         return
@@ -2681,12 +2672,16 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "skip_job_contact":
         context.user_data["job_contact"] = ""
         context.user_data["flow"] = "job_telegram"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_job_telegram")]]
+        # دکمه «مایل نیستم» حذف شد
+        buttons = []
         if q.from_user.username:
             buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_telegram")])
         else:
             buttons.append([InlineKeyboardButton(f"ثبت آیدی من (ID: {tg_uid})", callback_data="use_my_telegram")])
-        await q.message.reply_text("آیدی تلگرام خود را وارد کنید (اختیاری):", reply_markup=InlineKeyboardMarkup(buttons))
+        await q.message.reply_text(
+            "چون شماره تلفن را ثبت نکردید، لطفاً آیدی تلگرام خود را وارد کنید:",
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
         return
 
     if data == "use_my_phone":
@@ -2718,10 +2713,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "confirm_job":
         d = context.user_data
-        if not user["name"]:
-            await q.message.reply_text("⚠️ برای ثبت آگهی استخدام، ابتدا باید پروفایل خود را تکمیل کنید.\nلطفاً از منوی اصلی گزینه «تکمیل پروفایل / ثبت‌نام» را انتخاب کنید.", reply_markup=main_keyboard())
-            return
-
         job_contact = (d.get("job_contact", "") or "").strip()
         job_telegram = (d.get("job_telegram", "") or "").strip()
 
