@@ -780,18 +780,18 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
 
     # 👇 ساخت دکمه‌ها بر اساس حالت نمایش 👇
     if owner_view:
-        # صاحب پروفایل: ۳ دکمه (منو اصلی، ویرایش، نمونه‌کارها)
-        keyboard = [
-            [InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu")],
-            [InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit")],
-            [InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")]
-        ]
+        # صاحب پروفایل: ۳ دکمه در یک ردیف
+        keyboard = [[
+            InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"),
+            InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"),
+            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")
+        ]]
     else:
-        # بازدیدکننده (کارفرما): ۲ دکمه (راه‌های ارتباطی، نمونه‌کارها)
-        keyboard = [
-            [InlineKeyboardButton("📞 راه‌های ارتباطی", callback_data=f"show_contact:{user_id}")],
-            [InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")]
-        ]
+        # بازدیدکننده (کارفرما): ۲ دکمه در یک ردیف
+        keyboard = [[
+            InlineKeyboardButton("📞 راه‌های ارتباطی", callback_data=f"show_contact:{user_id}"),
+            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")
+        ]]
     # 👆 پایان کد جدید 👆
 
     try:
