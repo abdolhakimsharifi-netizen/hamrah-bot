@@ -1393,7 +1393,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "worker_search_city_confirm"
         await update.message.reply_text(
-            "شهر موردنظرت را از فهرست انتخاب کن:",
+            "لطفاً شهر مورد نظر را انتخاب کنید:",
             reply_markup=worker_search_city_keyboard(matches),
         )
         return
