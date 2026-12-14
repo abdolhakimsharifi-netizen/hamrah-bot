@@ -26,9 +26,8 @@ if not TOKEN:
     raise SystemExit("متغیر محیطی TELEGRAM_BOT_TOKEN تنظیم نشده است.")
 
 ADMIN_ID = int(os.getenv("ADMIN_ID", "8924875108"))
-DB_PATH = Path(__file__).resolve().parent / "hamrah.db"
+DB_PATH = Path("/app/data/hamrah.db")
 FONT_PATH = Path(__file__).resolve().parent / "Vazirmatn-Regular.ttf"
-
 WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").rstrip("/")
 WEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "webhook")
 WEBHOOK_PORT = int(os.getenv("PORT", "8443"))
