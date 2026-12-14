@@ -2456,7 +2456,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not user or not user["name"]:
             context.user_data["reg_role"] = "worker"
             context.user_data["flow"] = "register_name"
-            await q.message.reply_text("برای ادامه، ابتدا نام و نام خانوادگی خود را بنویسید:")
+            await q.message.reply_text(
+                "🌱 برای استفاده از این بخش، ابتدا باید پروفایل خود را تکمیل کنید.\n"
+                "این کار فقط چند لحظه طول می‌کشد و به ما کمک می‌کند تا بهترین شغل‌ها را به شما پیشنهاد دهیم.\n\n"
+                "لطفاً نام و نام خانوادگی خود را بنویسید:"
+            )
             return
         context.user_data["flow"] = "job_search_category"
         await q.message.reply_text("🔎 شغل یا تخصص خود را بنویسید:")
