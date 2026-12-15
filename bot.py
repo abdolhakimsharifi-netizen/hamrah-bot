@@ -425,6 +425,47 @@ def catalog_matches(table: str, country: str, category: str, query: str, limit: 
 
 def _valid_phone(value: str) -> bool:
     return bool(re.fullmatch(r"\+?\d{8,15}", (value or "").strip()))
+
+def _valid_phone(value: str) -> bool:
+    return bool(re.fullmatch(r"\+?\d{8,15}", (value or "").strip()))
+
+
+async def notify_admin_catalog_request(context, uid, kind, value, country="", category=""):
+    """ارسال درخواست افزودن شهر یا تخصص جدید به ادمین"""
+    if not ADMIN_ID:
+        return
+    with db_conn() as db:
+        if kind == "city":
+            exists = db.execute(
+                "SELECT 1 FROM catalog_cities WHERE name=?", (value,)
+            ).fetchone()
+        elif kind == "specialty":
+            exists = db.execute(
+                "SELECT 1 FROM catalog_specialties WHERE name=?", (value,)
+            ).fetchone()
+        else:
+            exists = None
+        
+        if exists:
+            return
+        
+        cur = db.execute(
+            "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
+            (uid, kind, country, category, value),
+        )
+        req_id = cur.lastrowid
+    
+    kind_fa = "شهر" if kind == "city" else "تخصص"
+    try:
+        await context.bot.send_message(
+            ADMIN_ID,
+            f"درخواست افزودن {kind_fa}: {value}\nشناسه درخواست: {req_id}",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{req_id}")
+            ]]),
+        )
+    except Exception:
+        logger.exception("admin notify failed")
 # ============================================================
 # قسمت ۲: کیبوردها و نمایش‌ها
 # ============================================================
