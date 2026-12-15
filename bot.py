@@ -26,9 +26,8 @@ if not TOKEN:
     raise SystemExit("متغیر محیطی TELEGRAM_BOT_TOKEN تنظیم نشده است.")
 
 ADMIN_ID = int(os.getenv("ADMIN_ID", "8924875108"))
-DB_PATH = Path(__file__).resolve().parent / "hamrah.db"
+DB_PATH = Path("/app/data/hamrah.db")
 FONT_PATH = Path(__file__).resolve().parent / "Vazirmatn-Regular.ttf"
-
 WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").rstrip("/")
 WEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "webhook")
 WEBHOOK_PORT = int(os.getenv("PORT", "8443"))
@@ -426,6 +425,53 @@ def catalog_matches(table: str, country: str, category: str, query: str, limit: 
 
 def _valid_phone(value: str) -> bool:
     return bool(re.fullmatch(r"\+?\d{8,15}", (value or "").strip()))
+
+async def request_catalog_addition(context, uid, kind, value, country="", category="", chat_id=None):
+    """
+    بررسی می‌کند اگر شهر یا تخصص جدید است، درخواست را برای ادمین ارسال کند.
+    kind: 'city' یا 'specialty'
+    """
+    if not value or not value.strip():
+        return
+    value = value.strip()
+    
+    with db_conn() as db:
+        if kind == "city":
+            exists = db.execute(
+                "SELECT 1 FROM catalog_cities WHERE name=?", (value,)
+            ).fetchone()
+        elif kind == "specialty":
+            exists = db.execute(
+                "SELECT 1 FROM catalog_specialties WHERE name=?", (value,)
+            ).fetchone()
+        else:
+            return
+        
+        if exists:
+            return  # از قبل در دیتابیس وجود دارد
+        
+        # ثبت درخواست
+        cur = db.execute(
+            "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
+            (uid, kind, country, category, value),
+        )
+        req_id = cur.lastrowid
+    
+    # ارسال به ادمین
+    if ADMIN_ID:
+        kind_fa = "شهر" if kind == "city" else "تخصص"
+        try:
+            await context.bot.send_message(
+                ADMIN_ID,
+                f"📥 درخواست افزودن {kind_fa} جدید:\n"
+                f"🔹 مقدار: {value}\n"
+                f"🆔 شناسه درخواست: {req_id}",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{req_id}")
+                ]]),
+            )
+        except Exception:
+            logger.exception("admin notify failed")
 # ============================================================
 # قسمت ۲: کیبوردها و نمایش‌ها
 # ============================================================
@@ -778,14 +824,20 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
     img.save(out, format="JPEG", quality=95)
     out.seek(0)
 
-    # 👇 ساخت دکمه‌ها در یک ردیف (کنار هم) 👇
-    row = []
-    row.append(InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"))
+    # 👇 ساخت دکمه‌ها بر اساس حالت نمایش 👇
     if owner_view:
-        row.append(InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"))
-    row.append(InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}"))
-    
-    keyboard = [row] # قرار دادن همه دکمه‌ها در یک ردیف
+        # صاحب پروفایل: ۳ دکمه در یک ردیف
+        keyboard = [[
+            InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"),
+            InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"),
+            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")
+        ]]
+    else:
+        # بازدیدکننده (کارفرما): ۲ دکمه در یک ردیف
+        keyboard = [[
+            InlineKeyboardButton("📞 راه‌های ارتباطی", callback_data=f"show_contact:{user_id}"),
+            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")
+        ]]
     # 👆 پایان کد جدید 👆
 
     try:
@@ -945,8 +997,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             user_phone = user["phone"] if user and user["phone"] else ""
             if user_phone:
                 buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
-            await update.message.reply_text(
-                "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
+                await update.message.reply_text(
+                "شماره تماس خود را بنویسید (اختیاری):",
                 reply_markup=InlineKeyboardMarkup(buttons),
             )
             return
@@ -1059,7 +1111,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             matches.insert(0, text)
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
-            "شهر مورد نظر را انتخاب کنید (گزینه اول همان متن تایپ‌شده شماست):",
+            "شهر مورد نظر را انتخاب کنید:",
             reply_markup=choices_keyboard("editcity", matches),
         )
         return
@@ -1188,12 +1240,16 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             matches.insert(0, query)
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "job_specialty_search"
+        
+        # 👇 اضافه شد: ارسال به ادمین اگر تخصص جدید باشد
+        await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
+        
         await update.message.reply_text(
             "لطفاً تخصص دقیق را از فهرست زیر انتخاب کنید:",
             reply_markup=choices_keyboard("jobspec", matches),
         )
-        return
-
+        return 
+        
     if flow == "job_specialty_search":
         query = text[:80]
         context.user_data["job_specialty"] = query
@@ -1201,14 +1257,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             f"تخصص «{query}» به صورت دستی ثبت شد.\n\nآگهی برای کدام شهر است؟ (نام شهر را تایپ کنید)"
         )
-        if ADMIN_ID:
-            try:
-                await context.bot.send_message(
-                    ADMIN_ID,
-                    f"🔔 درخواست دستی افزودن تخصص (آگهی):\nتخصص: {query}\nکارفرما: {update.effective_user.first_name}",
-                )
-            except Exception:
-                logger.exception("admin notify failed")
+        # 👇 جایگزین کد قبلی ارسال به ادمین
+        await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
         return
 
     if flow == "job_city":
@@ -1223,6 +1273,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             matches.insert(0, query)
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "job_city_search"
+        
+        # 👇 اضافه شد: ارسال به ادمین اگر شهر جدید باشد
+        await request_catalog_addition(context, uid, "city", query)
+        
         await update.message.reply_text(
             "لطفاً شهر مورد نظر را انتخاب کنید:",
             reply_markup=choices_keyboard("jobcity", matches),
@@ -1236,16 +1290,9 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             f"شهر «{query}» به صورت دستی ثبت شد.\n\nچند نفر نیروی کار نیاز داری؟ فقط عدد بنویسید:"
         )
-        if ADMIN_ID:
-            try:
-                await context.bot.send_message(
-                    ADMIN_ID,
-                    f"🔔 درخواست دستی افزودن شهر (آگهی):\nشهر: {query}\nکارفرما: {update.effective_user.first_name}",
-                )
-            except Exception:
-                logger.exception("admin notify failed")
+        # 👇 جایگزین کد قبلی ارسال به ادمین
+        await request_catalog_addition(context, uid, "city", query)
         return
-
     if flow == "job_count":
         try:
             count = int(text)
@@ -1324,6 +1371,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if query not in matches:
             matches.insert(0, query)
         context.user_data["last_choices"] = matches
+        # 👇 اضافه کنید
+        await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
+        if matches:
+            ...
         if matches:
             context.user_data["flow"] = "job_search_specialty"
             await update.message.reply_text(
@@ -1340,6 +1391,9 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if query not in matches:
             matches.insert(0, query)
         context.user_data["last_choices"] = matches
+        # 👇 اضافه کنید
+        await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
+        ...
         if matches:
             await update.message.reply_text(
                 "تخصص موردنظرت را انتخاب کن",
@@ -1357,6 +1411,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = [m for m in matches if not (m in seen or seen.add(m))]
         if query not in matches:
             matches.insert(0, query)
+            await request_catalog_addition(context, uid, "city", query)
         if matches:
             context.user_data["last_choices"] = matches
             await update.message.reply_text(
@@ -1371,6 +1426,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if query not in matches:
             matches.insert(0, query)
         context.user_data["last_choices"] = matches
+        await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
         if matches:
             await update.message.reply_text(
                 "تخصص موردنظرت را انتخاب کن:",
@@ -1390,6 +1446,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = [m for m in matches if not (m in seen or seen.add(m))]
         if query not in matches:
             matches.insert(0, query)
+        await request_catalog_addition(context, uid, "city", query)
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "worker_search_city_confirm"
         await update.message.reply_text(
@@ -1496,6 +1553,38 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = user["id"]
 
     if data == "ignore":
+        return
+
+    if data.startswith("show_contact:"):
+        try:
+            target_uid = int(data.split(":", 1)[1])
+        except (ValueError, IndexError):
+            return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
+        
+        with db_conn() as db:
+            target_user = db.execute("SELECT * FROM users WHERE id=?", (target_uid,)).fetchone()
+        
+        if not target_user:
+            return await q.message.reply_text("❌ اطلاعات این کاربر پیدا نشد.")
+        
+        phone = target_user["phone"] or "ثبت نشده"
+        telegram = target_user["telegram_username"] or "ثبت نشده"
+        
+        # بررسی عمومی بودن شماره و آیدی (اگر کارفرما باشد، همیشه نمایش داده می‌شود)
+        phone_public = bool(target_user["phone_public"]) or (tg_uid == target_uid)
+        tg_public = bool(target_user["telegram_public"]) or (tg_uid == target_uid)
+        
+        phone_display = phone if phone_public else "🔒 مخفی"
+        tg_display = telegram if tg_public else "🔒 مخفی"
+        
+        contact_text = (
+            f"📞 راه‌های ارتباطی:\n\n"
+            f"👤 نام: {target_user['name']}\n"
+            f"📞 شماره تماس: {phone_display}\n"
+            f"✈️ آیدی تلگرام: {tg_display}"
+        )
+        
+        await q.message.reply_text(contact_text)
         return
 
     if data.startswith("show_portfolio:"):
@@ -1976,11 +2065,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if user_phone:
             buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
         await q.message.reply_text(
-            "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
+            "شماره تماس خود را بنویسید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
-
+        
     if data == "use_my_reg_phone":
         context.user_data["reg_phone"] = user["phone"]
         context.user_data["flow"] = "register_phone_visibility"
@@ -2457,8 +2546,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data["reg_role"] = "worker"
             context.user_data["flow"] = "register_name"
             await q.message.reply_text(
-                "🌱 برای استفاده از این بخش، ابتدا باید پروفایل خود را تکمیل کنید.\n"
-                "این کار فقط چند لحظه طول می‌کشد و به ما کمک می‌کند\n"
+                "برای استفاده از این بخش، پروفایل خود را تکمیل کنید.\n"
+                "این کار فقط چند لحظه طول می‌کشد ولی به ما کمک می‌کند\n"
                 "تا بهترین شغل‌ها را به شما پیشنهاد دهیم.\n\n"
                 "لطفاً نام و نام خانوادگی خود را بنویسید:"
             )
@@ -2645,6 +2734,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         specialty = context.user_data.get("worker_specialty", "")
 
         with db_conn() as db:
+            # ۱. تطابق مستقیم
             workers = db.execute(
                 "SELECT DISTINCT u.id FROM users u "
                 "JOIN specialties s ON s.user_id=u.id "
@@ -2654,6 +2744,29 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "LIMIT 10",
                 (chosen_city, f"%{specialty}%"),
             ).fetchall()
+
+            # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
+            if not workers:
+                # خواندن همه کارگران این شهر
+                all_workers = db.execute(
+                    "SELECT DISTINCT u.id, u.name, s.title FROM users u "
+                    "JOIN specialties s ON s.user_id=u.id "
+                    "WHERE lower(u.city)=lower(?) "
+                    "AND u.name != '' AND u.role = 'worker'",
+                    (chosen_city,),
+                ).fetchall()
+
+                # پیدا کردن تخصص‌های هم‌خانواده با الگوریتم Fuzzy
+                matched_specialties = catalog_matches("specialties", "", "", specialty, limit=10)
+                matched_set = set(s.lower() for s in matched_specialties)
+                
+                # فیلتر کردن کارگرانی که تخصص آن‌ها با تخصص‌های مشابه همخوانی دارد
+                matched_ids = set()
+                for w in all_workers:
+                    if w["title"] and any(m in w["title"].lower() for m in matched_set):
+                        matched_ids.add(w["id"])
+                
+                workers = [{"id": wid} for wid in list(matched_ids)[:10]]
 
         context.user_data.pop("flow", None)
 
@@ -2668,12 +2781,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
         )
 
-        # 👇 تغییر اصلی: به جای ساختن کارت، تابع رزومه را برای هر کارگر صدا می‌زنیم 👇
         for w in workers:
             target_user_id = w["id"]
-            # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود
+            # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود و به جای منو، راه‌های ارتباطی باشد
             await send_profile(q.message, target_user_id, owner_view=False)
-            
+
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
     # ---------- تکمیل جریان آگهی استخدام ----------
