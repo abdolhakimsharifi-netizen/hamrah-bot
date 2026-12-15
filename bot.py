@@ -2997,7 +2997,7 @@ async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # در تابع main()، بعد از register_handlers(app) این خط را اضافه کنید:
 app.add_error_handler(error_handler)
-    else:
+        else:
         logger.info("Starting in POLLING mode (local test)")
         app.run_polling(drop_pending_updates=True)
 
