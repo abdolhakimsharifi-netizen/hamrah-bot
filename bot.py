@@ -26,8 +26,9 @@ if not TOKEN:
     raise SystemExit("متغیر محیطی TELEGRAM_BOT_TOKEN تنظیم نشده است.")
 
 ADMIN_ID = int(os.getenv("ADMIN_ID", "8924875108"))
-DB_PATH = Path("/app/data/hamrah.db")
+DB_PATH = Path(__file__).resolve().parent / "hamrah.db"
 FONT_PATH = Path(__file__).resolve().parent / "Vazirmatn-Regular.ttf"
+
 WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").rstrip("/")
 WEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "webhook")
 WEBHOOK_PORT = int(os.getenv("PORT", "8443"))
@@ -777,20 +778,14 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
     img.save(out, format="JPEG", quality=95)
     out.seek(0)
 
-    # 👇 ساخت دکمه‌ها بر اساس حالت نمایش 👇
+    # 👇 ساخت دکمه‌ها در یک ردیف (کنار هم) 👇
+    row = []
+    row.append(InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"))
     if owner_view:
-        # صاحب پروفایل: ۳ دکمه در یک ردیف
-        keyboard = [[
-            InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"),
-            InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"),
-            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")
-        ]]
-    else:
-        # بازدیدکننده (کارفرما): ۲ دکمه در یک ردیف
-        keyboard = [[
-            InlineKeyboardButton("📞 راه‌های ارتباطی", callback_data=f"show_contact:{user_id}"),
-            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")
-        ]]
+        row.append(InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"))
+    row.append(InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}"))
+    
+    keyboard = [row] # قرار دادن همه دکمه‌ها در یک ردیف
     # 👆 پایان کد جدید 👆
 
     try:
@@ -950,8 +945,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             user_phone = user["phone"] if user and user["phone"] else ""
             if user_phone:
                 buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
-                await update.message.reply_text(
-                "شماره تماس خود را بنویسید (اختیاری):",
+            await update.message.reply_text(
+                "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
                 reply_markup=InlineKeyboardMarkup(buttons),
             )
             return
@@ -1064,7 +1059,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             matches.insert(0, text)
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
-            "شهر مورد نظر را انتخاب کنید:",
+            "شهر مورد نظر را انتخاب کنید (گزینه اول همان متن تایپ‌شده شماست):",
             reply_markup=choices_keyboard("editcity", matches),
         )
         return
@@ -1501,38 +1496,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = user["id"]
 
     if data == "ignore":
-        return
-
-    if data.startswith("show_contact:"):
-        try:
-            target_uid = int(data.split(":", 1)[1])
-        except (ValueError, IndexError):
-            return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
-        
-        with db_conn() as db:
-            target_user = db.execute("SELECT * FROM users WHERE id=?", (target_uid,)).fetchone()
-        
-        if not target_user:
-            return await q.message.reply_text("❌ اطلاعات این کاربر پیدا نشد.")
-        
-        phone = target_user["phone"] or "ثبت نشده"
-        telegram = target_user["telegram_username"] or "ثبت نشده"
-        
-        # بررسی عمومی بودن شماره و آیدی (اگر کارفرما باشد، همیشه نمایش داده می‌شود)
-        phone_public = bool(target_user["phone_public"]) or (tg_uid == target_uid)
-        tg_public = bool(target_user["telegram_public"]) or (tg_uid == target_uid)
-        
-        phone_display = phone if phone_public else "🔒 مخفی"
-        tg_display = telegram if tg_public else "🔒 مخفی"
-        
-        contact_text = (
-            f"📞 راه‌های ارتباطی:\n\n"
-            f"👤 نام: {target_user['name']}\n"
-            f"📞 شماره تماس: {phone_display}\n"
-            f"✈️ آیدی تلگرام: {tg_display}"
-        )
-        
-        await q.message.reply_text(contact_text)
         return
 
     if data.startswith("show_portfolio:"):
@@ -2013,11 +1976,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if user_phone:
             buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
         await q.message.reply_text(
-            "شماره تماس خود را بنویسید (اختیاری):",
+            "شماره تماس خود را بنویسید (اختیاری):\nیا دکمه «مایل نیستم» را بزنید.",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
-        
+
     if data == "use_my_reg_phone":
         context.user_data["reg_phone"] = user["phone"]
         context.user_data["flow"] = "register_phone_visibility"
@@ -2494,8 +2457,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data["reg_role"] = "worker"
             context.user_data["flow"] = "register_name"
             await q.message.reply_text(
-                "برای استفاده از این بخش، پروفایل خود را تکمیل کنید.\n"
-                "این کار فقط چند لحظه طول می‌کشد ولی به ما کمک می‌کند\n"
+                "🌱 برای استفاده از این بخش، ابتدا باید پروفایل خود را تکمیل کنید.\n"
+                "این کار فقط چند لحظه طول می‌کشد و به ما کمک می‌کند\n"
                 "تا بهترین شغل‌ها را به شما پیشنهاد دهیم.\n\n"
                 "لطفاً نام و نام خانوادگی خود را بنویسید:"
             )
@@ -2682,7 +2645,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         specialty = context.user_data.get("worker_specialty", "")
 
         with db_conn() as db:
-            # ۱. تطابق مستقیم
             workers = db.execute(
                 "SELECT DISTINCT u.id FROM users u "
                 "JOIN specialties s ON s.user_id=u.id "
@@ -2692,29 +2654,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "LIMIT 10",
                 (chosen_city, f"%{specialty}%"),
             ).fetchall()
-
-            # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
-            if not workers:
-                # خواندن همه کارگران این شهر
-                all_workers = db.execute(
-                    "SELECT DISTINCT u.id, u.name, s.title FROM users u "
-                    "JOIN specialties s ON s.user_id=u.id "
-                    "WHERE lower(u.city)=lower(?) "
-                    "AND u.name != '' AND u.role = 'worker'",
-                    (chosen_city,),
-                ).fetchall()
-
-                # پیدا کردن تخصص‌های هم‌خانواده با الگوریتم Fuzzy
-                matched_specialties = catalog_matches("specialties", "", "", specialty, limit=10)
-                matched_set = set(s.lower() for s in matched_specialties)
-                
-                # فیلتر کردن کارگرانی که تخصص آن‌ها با تخصص‌های مشابه همخوانی دارد
-                matched_ids = set()
-                for w in all_workers:
-                    if w["title"] and any(m in w["title"].lower() for m in matched_set):
-                        matched_ids.add(w["id"])
-                
-                workers = [{"id": wid} for wid in list(matched_ids)[:10]]
 
         context.user_data.pop("flow", None)
 
@@ -2729,11 +2668,12 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
         )
 
+        # 👇 تغییر اصلی: به جای ساختن کارت، تابع رزومه را برای هر کارگر صدا می‌زنیم 👇
         for w in workers:
             target_user_id = w["id"]
-            # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود و به جای منو، راه‌های ارتباطی باشد
+            # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود
             await send_profile(q.message, target_user_id, owner_view=False)
-
+            
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
         return
     # ---------- تکمیل جریان آگهی استخدام ----------
