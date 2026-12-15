@@ -2942,8 +2942,6 @@ async def publish_logo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    app.add_error_handler(error_handler)
-
     keyboard = InlineKeyboardMarkup([[
         InlineKeyboardButton("ورود", url="https://t.me/Hamrah_Network_Bot")
     ]])
@@ -2964,14 +2962,6 @@ def register_handlers(app: Application):
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
 
-async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    logger.error("Exception while handling an update:", exc_info=context.error)
-    # اگر خواستید به کاربر هم اطلاع دهید:
-    if update and update.effective_message:
-        await update.effective_message.reply_text(
-            "❌ خطایی رخ داد. لطفاً دوباره تلاش کنید."
-        )
-
 
 def main():
     init_db()
@@ -2989,15 +2979,7 @@ def main():
         if WEBHOOK_SECRET:
             kwargs["secret_token"] = WEBHOOK_SECRET
         app.run_webhook(**kwargs)
-async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    logger.error("Exception while handling an update:", exc_info=context.error)
-    # اگر خواستید به کاربر هم اطلاع دهید:
-    # if update and update.effective_message:
-    #     await update.effective_message.reply_text("❌ خطایی رخ داد. لطفاً دوباره تلاش کنید.")
-
-# در تابع main()، بعد از register_handlers(app) این خط را اضافه کنید:
-app.add_error_handler(error_handler)
-        else:
+    else:
         logger.info("Starting in POLLING mode (local test)")
         app.run_polling(drop_pending_updates=True)
 
