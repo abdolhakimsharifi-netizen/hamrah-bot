@@ -425,47 +425,6 @@ def catalog_matches(table: str, country: str, category: str, query: str, limit: 
 
 def _valid_phone(value: str) -> bool:
     return bool(re.fullmatch(r"\+?\d{8,15}", (value or "").strip()))
-
-def _valid_phone(value: str) -> bool:
-    return bool(re.fullmatch(r"\+?\d{8,15}", (value or "").strip()))
-
-
-async def notify_admin_catalog_request(context, uid, kind, value, country="", category=""):
-    """ارسال درخواست افزودن شهر یا تخصص جدید به ادمین"""
-    if not ADMIN_ID:
-        return
-    with db_conn() as db:
-        if kind == "city":
-            exists = db.execute(
-                "SELECT 1 FROM catalog_cities WHERE name=?", (value,)
-            ).fetchone()
-        elif kind == "specialty":
-            exists = db.execute(
-                "SELECT 1 FROM catalog_specialties WHERE name=?", (value,)
-            ).fetchone()
-        else:
-            exists = None
-        
-        if exists:
-            return
-        
-        cur = db.execute(
-            "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
-            (uid, kind, country, category, value),
-        )
-        req_id = cur.lastrowid
-    
-    kind_fa = "شهر" if kind == "city" else "تخصص"
-    try:
-        await context.bot.send_message(
-            ADMIN_ID,
-            f"درخواست افزودن {kind_fa}: {value}\nشناسه درخواست: {req_id}",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{req_id}")
-            ]]),
-        )
-    except Exception:
-        logger.exception("admin notify failed")
 # ============================================================
 # قسمت ۲: کیبوردها و نمایش‌ها
 # ============================================================
@@ -971,11 +930,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if query in matches:
             matches.remove(query)
         matches.insert(0, query)
-        
-        # 👇 خط جدید: ارسال درخواست به ادمین برای شهر جدید
-        await notify_admin_catalog_request(context, uid, "city", query, country=context.user_data.get("reg_country", ""))
-        # 👆 پایان خط جدید
-        
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
             "لطفاً شهر مورد نظر را انتخاب کنید:",
@@ -1004,7 +958,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = catalog_matches("specialties", "", "", query)
         if query not in matches:
             matches.insert(0, query)
-        await notify_admin_catalog_request(context, uid, "specialty", query, category=context.user_data.get("reg_category", "عمومی"))
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
             "لطفاً تخصص مورد نظر خود را از فهرست زیر انتخاب کنید:",
@@ -1109,7 +1062,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = catalog_matches("cities", user["country"], "", text)
         if text not in matches:
             matches.insert(0, text)
-        await notify_admin_catalog_request(context, uid, "city", text)
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
             "شهر مورد نظر را انتخاب کنید:",
@@ -1121,7 +1073,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = catalog_matches("specialties", "", user["category"] or "عمومی", text)
         if text not in matches:
             matches.insert(0, text)
-        await notify_admin_catalog_request(context, uid, "specialty", text, category=user["category"] or "عمومی")
         context.user_data["last_choices"] = matches
         await update.message.reply_text(
             "تخصص مورد نظر را انتخاب کنید (گزینه اول همان متن تایپ‌شده شماست):",
@@ -1178,7 +1129,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "ad_city_confirm"
         context.user_data["ad_city_manual"] = query
-        await notify_admin_catalog_request(context, uid, "city", query)
         keyboard = [[InlineKeyboardButton(f"✏️ {query}", callback_data="adcity_manual")]]        
         for i, city in enumerate(matches):
             keyboard.append([InlineKeyboardButton(city, callback_data=f"pick:adcity:{i}")])
@@ -1241,7 +1191,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = catalog_matches("specialties", "", "عمومی", query)
         if query not in matches:
             matches.insert(0, query)
-        await notify_admin_catalog_request(context, uid, "specialty", query, category="عمومی")
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "job_specialty_search"
         await update.message.reply_text(
@@ -1277,7 +1226,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = [m for m in matches if not (m in seen or seen.add(m))]
         if query not in matches:
             matches.insert(0, query)
-        await notify_admin_catalog_request(context, uid, "city", query)
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "job_city_search"
         await update.message.reply_text(
@@ -1414,7 +1362,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = [m for m in matches if not (m in seen or seen.add(m))]
         if query not in matches:
             matches.insert(0, query)
-            await notify_admin_catalog_request(context, uid, "city", query)
         if matches:
             context.user_data["last_choices"] = matches
             await update.message.reply_text(
@@ -1448,7 +1395,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = [m for m in matches if not (m in seen or seen.add(m))]
         if query not in matches:
             matches.insert(0, query)
-        await notify_admin_catalog_request(context, uid, "city", query)
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "worker_search_city_confirm"
         await update.message.reply_text(
@@ -2569,7 +2515,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["flow"] = "job_title"
         await q.message.reply_text(
             "عنوان آگهی استخدام را بنویسید:\n"
-            "مثلاً: «استخدام جوشکار آرگون»یا«استخدام منشی خانم»"
+            "مثلاً: «استخدام جوشکار آرگون»، «استخدام منشی خانم»"
         )
         return
 
