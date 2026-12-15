@@ -2212,25 +2212,21 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         context.user_data["ad_city"] = city_name
         context.user_data["flow"] = "ad_phone"
-        await q.message.reply_text(f"✅ شهر «{city_name}» ثبت شد.")
         
-        # 👇 این بخش اضافه شد: ارسال درخواست به ادمین برای ثبت شهر در دیتابیس
+        # 👇 ارسال درخواست به ادمین برای ثبت شهر در دیتابیس
         with db_conn() as db:
-            # بررسی اینکه آیا این شهر از قبل در دیتابیس وجود دارد یا نه
             exists = db.execute(
                 "SELECT 1 FROM catalog_cities WHERE name=?",
                 (city_name,),
             ).fetchone()
             
             if not exists:
-                # ثبت درخواست در جدول درخواست‌ها
                 cur = db.execute(
                     "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
                     (uid, "city", "", "", city_name),
                 )
                 req_id = cur.lastrowid
                 
-                # ارسال پیام به ادمین
                 if ADMIN_ID:
                     try:
                         await context.bot.send_message(
@@ -2243,12 +2239,14 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     except Exception:
                         logger.exception("admin notify failed")
         
-        # ادامه کد برای دریافت شماره تماس
+        # 👇 ادغام دو پیام در یک پیام
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_phone")]]
         if user and user["phone"]:
             buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
+        
         await q.message.reply_text(
-            "شماره تماس خود را وارد کنید (اختیاری):",
+            f"✅ شهر «{city_name}» ثبت شد.\n\n"
+            f"شماره تماس خود را وارد کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
@@ -2262,16 +2260,18 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["ad_city"] = chosen_city
         context.user_data["flow"] = "ad_phone"
         context.user_data.pop("last_choices", None)
-        await q.message.reply_text(f"✅ شهر «{chosen_city}» ثبت شد.")
+        
+        # 👇 ادغام دو پیام در یک پیام
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_phone")]]
         if user and user["phone"]:
             buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
+        
         await q.message.reply_text(
-            "شماره تماس خود را وارد کنید (اختیاری):",
+            f"✅ شهر «{chosen_city}» ثبت شد.\n\n"
+            f"شماره تماس خود را وارد کنید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
-
     if data == "skip_ad_phone":
         context.user_data["ad_phone"] = ""
         context.user_data["flow"] = "ad_telegram"
