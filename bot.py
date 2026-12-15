@@ -1907,7 +1907,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         context.user_data["flow"] = "register_nationality"
         await q.message.reply_text(
-            "لطفاً کشور مبدأ یا اصالت خانوادگی خود را انتخاب کنید:",
+            "لطفاً کشور مبدأ یا ملیت خود را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:nationality:ایران")],
                 [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:nationality:افغانستان")],
