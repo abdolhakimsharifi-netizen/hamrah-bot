@@ -1714,14 +1714,18 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data == "delete_profile_do":
-        with db_conn() as db:
-            db.execute("DELETE FROM users WHERE id=?", (uid,))
-        context.user_data.clear()
-        await q.message.reply_text(
-            "✅ پروفایل شما با موفقیت حذف شد.\n"
-            "برای ساخت پروفایل جدید، دستور /start را بزنید.",
-            reply_markup=None
-        )
+        try:
+            with db_conn() as db:
+                db.execute("DELETE FROM users WHERE id=?", (uid,))
+            context.user_data.clear()
+            await q.message.reply_text(
+                "✅ پروفایل شما با موفقیت حذف شد.\n"
+                "برای ساخت پروفایل جدید، دستور /start را بزنید.",
+                reply_markup=None
+            )
+        except Exception as e:
+            logger.exception("Error deleting profile: %s", e)
+            await q.message.reply_text(f"❌ خطا در حذف پروفایل: {e}")
         return
 
     if data == "portfolio_manage":
