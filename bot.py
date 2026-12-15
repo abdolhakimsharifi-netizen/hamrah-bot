@@ -1160,7 +1160,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if flow == "ad_price":
         context.user_data["ad_price"] = text[:50]
         context.user_data["flow"] = "ad_city"
-        await update.message.reply_text("شهر خود را وارد کنید:")
+        await update.message.reply_text("لطفاً نام شهر خود را بنویسید:")
         return
 
     if flow in ("ad_city", "ad_city_confirm"):
@@ -1321,7 +1321,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             buttons.append([InlineKeyboardButton(
                 f"ثبت شماره من: {user_phone}", callback_data="use_my_phone")])
         await update.message.reply_text(
-            "شماره تماس خود را وارد کنید (اختیاری):",
+            "شماره تماس خود را بنویسید (اختیاری):",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
