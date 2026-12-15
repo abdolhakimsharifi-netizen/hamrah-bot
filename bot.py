@@ -2929,33 +2929,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ============================================================
 # main() با Webhook
 # ============================================================
-async def publish_logo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """ارسال لوگوی کامل همراه با دکمه لینک‌دار ورود؛ فقط برای مدیر ربات."""
-    if not update.effective_user or update.effective_user.id != ADMIN_ID:
-        await update.effective_message.reply_text("⛔ این دستور فقط برای مدیر ربات فعال است.")
-        return
-
-    logo_path = Path(__file__).resolve().parent / "hamrah_logo.png"
-    if not logo_path.is_file():
-        await update.effective_message.reply_text(
-            "فایل لوگو پیدا نشد. تصویر اصلی را با نام hamrah_logo.png کنار فایل bot.py قرار بده و دوباره دستور را بفرست."
-        )
-        return
-
-    keyboard = InlineKeyboardMarkup([[
-        InlineKeyboardButton("ورود", url="https://t.me/Hamrah_Network_Bot")
-    ]])
-    with logo_path.open("rb") as photo:
-        await context.bot.send_photo(
-            chat_id=update.effective_chat.id,
-            photo=photo,
-            reply_markup=keyboard,
-        )
-
-
 def register_handlers(app: Application):
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("publish_logo", publish_logo))
     app.add_handler(CommandHandler("link", link_command))
     app.add_handler(CommandHandler("link_from_other", link_from_other_command))
     app.add_handler(CallbackQueryHandler(callbacks))
