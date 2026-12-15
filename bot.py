@@ -1716,7 +1716,31 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "delete_profile_do":
         try:
             with db_conn() as db:
+                # ۱. حذف آگهی‌های کاربر و عکس‌هایشان
+                ad_ids = [r["id"] for r in db.execute("SELECT id FROM ads WHERE user_id=?", (uid,)).fetchall()]
+                for ad_id in ad_ids:
+                    db.execute("DELETE FROM ad_photos WHERE ad_id=?", (ad_id,))
+                db.execute("DELETE FROM ads WHERE user_id=?", (uid,))
+                
+                # ۲. حذف آگهی‌های استخدام کاربر و درخواست‌های همکاری مرتبط
+                job_ids = [r["id"] for r in db.execute("SELECT id FROM jobs WHERE employer_id=?", (uid,)).fetchall()]
+                for job_id in job_ids:
+                    db.execute("DELETE FROM applications WHERE job_id=?", (job_id,))
+                db.execute("DELETE FROM jobs WHERE employer_id=?", (uid,))
+                
+                # ۳. حذف درخواست‌های همکاری که این کاربر به عنوان متقاضی ثبت کرده
+                db.execute("DELETE FROM applications WHERE applicant_id=?", (uid,))
+                
+                # ۴. حذف تخصص‌ها و نمونه‌کارها (اگر ON DELETE CASCADE ندارند)
+                db.execute("DELETE FROM specialties WHERE user_id=?", (uid,))
+                db.execute("DELETE FROM portfolio WHERE user_id=?", (uid,))
+                
+                # ۵. حذف اتصال پلتفرم‌ها
+                db.execute("DELETE FROM platform_accounts WHERE user_id=?", (uid,))
+                
+                # ۶. در نهایت حذف خود کاربر
                 db.execute("DELETE FROM users WHERE id=?", (uid,))
+            
             context.user_data.clear()
             await q.message.reply_text(
                 "✅ پروفایل شما با موفقیت حذف شد.\n"
