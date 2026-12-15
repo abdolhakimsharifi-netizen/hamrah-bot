@@ -2379,13 +2379,17 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 logger.exception("Failed to send ad %s to admin", ad_id)
 
         context.user_data.clear()
+        # غیرفعال کردن دکمه‌های پیام قبلی (حذف کیبورد)
+        try:
+            await q.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
         await q.message.reply_text(
             "✅ آگهی شما ثبت شد و برای بررسی به اپراتور ارسال شد.\n"
             "پس از تأیید، آگهی شما منتشر خواهد شد.",
             reply_markup=main_keyboard(),
         )
         return
-
     # ---------- تأیید/رد آگهی توسط مدیر ----------
     if data.startswith("approve_ad:") or data.startswith("reject_ad:"):
         if not ADMIN_ID or tg_uid != ADMIN_ID:
@@ -2904,6 +2908,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 logger.exception("Failed to send job %s to admin", job_id)
 
         context.user_data.clear()
+        try:
+            await q.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
         await q.message.reply_text(
             "✅ آگهی استخدام شما ثبت شد و برای بررسی به اپراتور ارسال شد.\n"
             "پس از تأیید، آگهی شما منتشر خواهد شد.",
