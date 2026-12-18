@@ -625,18 +625,19 @@ def category_keyboard():
     ])
 
 
-def main_keyboard():
-    return InlineKeyboardMarkup([
+def main_keyboard(user_id=None):
+    buttons = [
         [InlineKeyboardButton("📢 ثبت آگهی (مشابه برنامه دیوار)", callback_data="new_ad")],
         [InlineKeyboardButton("🔎 جستجو آگهی (مشابه برنامه دیوار)", callback_data="search_ads")],
         [InlineKeyboardButton("🔎 دنبال کار می‌گردم", callback_data="browse_jobs")],
         [InlineKeyboardButton("👷 دنبال نیروی کار هستم", callback_data="search_workers")],
         [InlineKeyboardButton("📢 ثبت آگهی استخدام", callback_data="new_job")],
         [InlineKeyboardButton("👤 پروفایل من", callback_data="my_profile")],
-        [InlineKeyboardButton("🛠 پنل مدیریت (ادمین)", callback_data="admin_panel")],  # ← خط جدید
-
-    ])
-
+    ]
+    # ✅ دکمه ادمین فقط برای ادمین
+    if user_id == ADMIN_ID:
+        buttons.append([InlineKeyboardButton("🛠 پنل مدیریت (ادمین)", callback_data="admin_panel")])
+    return InlineKeyboardMarkup(buttons)
 
 def profile_edit_keyboard():
     return InlineKeyboardMarkup([
