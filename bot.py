@@ -3336,7 +3336,7 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await target.reply_text("🛠 پنل مدیریت ادمین\n\nیک بخش را انتخاب کنید:", reply_markup=keyboard)
 
 async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
-    """لیست کاربران با اطلاعات کامل‌تر و بدون علائم/ایموجی"""
+    """لیست کاربران با ترتیب صعودی و اصلاح متن چپ‌به‌راست"""
     q = update.callback_query
     if q:
         await q.answer()
@@ -3350,13 +3350,13 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
     per_page = 10
     with db_conn() as db:
         total = db.execute("SELECT COUNT(*) as c FROM users").fetchone()["c"]
+        # تغییر DESC به ASC برای ترتیب از کم به زیاد
         users = db.execute(
             "SELECT id, name, city, country, category FROM users "
-            "ORDER BY id DESC LIMIT ? OFFSET ?",
+            "ORDER BY id ASC LIMIT ? OFFSET ?",
             (per_page, page * per_page),
         ).fetchall()
 
-        # گرفتن تخصص اول هر کاربر در این صفحه
         users_list = []
         for u in users:
             spec_row = db.execute(
@@ -3379,9 +3379,9 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
 
     buttons = []
     for u in users_list:
-        # ساخت متن دکمه بدون ایموجی و بدون خط جداکننده طولانی
-        label = f"{u['id']} - {u['name']} ({u['country']}, {u['city']}) - {u['spec']}"
-        # کوتاه کردن در صورت خیلی طولانی شدن
+        # استفاده از fa() برای اصلاح جهت متن (فارسی و انگلیسی در کنار هم)
+        raw_label = f"{u['id']} - {u['name']} ({u['country']}، {u['city']}) - {u['spec']}"
+        label = fa(raw_label)
         if len(label) > 60:
             label = label[:57] + "..."
         buttons.append([InlineKeyboardButton(label, callback_data=f"admin_view_user:{u['id']}")])
