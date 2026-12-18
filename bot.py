@@ -4123,8 +4123,9 @@ async def user_edit_ad_start(update: Update, context: ContextTypes.DEFAULT_TYPE,
          InlineKeyboardButton("📄 توضیحات", callback_data=f"user_edit_ad_field:desc:{ad_id}")],
         [InlineKeyboardButton("💰 قیمت", callback_data=f"user_edit_ad_field:price:{ad_id}"),
          InlineKeyboardButton("📍 شهر", callback_data=f"user_edit_ad_field:city:{ad_id}")],
-        [InlineKeyboardButton("✏️ ویرایش پروفایل", callback_data="profile_edit"),
-         InlineKeyboardButton("🏠 منوی اصلی", callback_data="main_menu")],
+        [InlineKeyboardButton("━━━━━━━━━━━━━━", callback_data="ignore")],
+        [InlineKeyboardButton("🏠 منوی اصلی", callback_data="main_menu"),
+         InlineKeyboardButton("✏️ ویرایش پروفایل", callback_data="profile_edit")],
     ])
     # ⬆️⬆️⬆️ پایان بخش تغییر یافته ⬆️⬆️⬆️
 
