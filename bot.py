@@ -3336,7 +3336,7 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await target.reply_text("🛠 پنل مدیریت ادمین\n\nیک بخش را انتخاب کنید:", reply_markup=keyboard)
 
 async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
-    """لیست کاربران با ترتیب صعودی و اصلاح متن چپ‌به‌راست"""
+    """لیست کاربران با صفحه‌بندی و دکمه مشاهده جزئیات"""
     q = update.callback_query
     if q:
         await q.answer()
@@ -3350,53 +3350,33 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
     per_page = 10
     with db_conn() as db:
         total = db.execute("SELECT COUNT(*) as c FROM users").fetchone()["c"]
-        # تغییر DESC به ASC برای ترتیب از کم به زیاد
         users = db.execute(
-            "SELECT id, name, city, country, category FROM users "
-            "ORDER BY id ASC LIMIT ? OFFSET ?",
+            "SELECT id, name, city, country, phone, role, created_at "
+            "FROM users ORDER BY id DESC LIMIT ? OFFSET ?",
             (per_page, page * per_page),
         ).fetchall()
 
-        users_list = []
-        for u in users:
-            spec_row = db.execute(
-                "SELECT title FROM specialties WHERE user_id=? ORDER BY position LIMIT 1",
-                (u["id"],)
-            ).fetchone()
-            spec = spec_row["title"] if spec_row else ""
-            users_list.append({
-                "id": u["id"],
-                "name": u["name"] or "بی‌نام",
-                "country": u["country"] or "—",
-                "city": u["city"] or "—",
-                "category": u["category"] or "—",
-                "spec": spec or u["category"] or "—",
-            })
-
-    if not users_list:
+    if not users:
         await target.reply_text("هیچ کاربری یافت نشد.")
         return
 
     buttons = []
-    for u in users_list:
-        raw_label = f"{u['id']} - {u['name']} ({u['country']}، {u['city']}) - {u['spec']}"
-        if len(raw_label) > 60:
-            raw_label = raw_label[:57] + "..."
-        # حذف fa() و استفاده از کاراکتر کنترل راست‌به‌چپ
-        label = "\u202B" + raw_label
+    for u in users:
+        name_short = (u["name"] or "بی‌نام")[:30]
+        label = f"👤 {name_short} | 📍 {u['city'] or '—'} | 🆔 {u['id']}"
         buttons.append([InlineKeyboardButton(label, callback_data=f"admin_view_user:{u['id']}")])
-        
+
     nav = []
     if page > 0:
-        nav.append(InlineKeyboardButton("قبلی", callback_data=f"admin_users:{page - 1}"))
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_users:{page - 1}"))
     if (page + 1) * per_page < total:
-        nav.append(InlineKeyboardButton("بعدی", callback_data=f"admin_users:{page + 1}"))
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_users:{page + 1}"))
     if nav:
         buttons.append(nav)
 
-    buttons.append([InlineKeyboardButton("بازگشت به پنل", callback_data="admin_panel")])
+    buttons.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel")])
 
-    text = f"کاربران (صفحه {page + 1} از {(total - 1) // per_page + 1})\n\nبرای مشاهده جزئیات، روی هر کاربر بزنید:"
+    text = f"👥 کاربران (صفحه {page + 1} از {(total - 1) // per_page + 1})\n\nروی هر کاربر بزنید تا جزئیات کامل را ببینید:"
     await target.reply_text(text, reply_markup=InlineKeyboardMarkup(buttons))
 
 
