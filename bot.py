@@ -1762,7 +1762,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await admin_view_ad(update, context, ad_id)
         return
 
-    if data == "admin_ads_all":
+    if data.startswith("admin_ads_all:"):
         if tg_uid != ADMIN_ID:
             return await q.message.reply_text("⛔ دسترسی ندارید.")
         await admin_ads_by_range(update, context, "all", 0)
