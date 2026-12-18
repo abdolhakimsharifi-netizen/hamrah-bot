@@ -634,10 +634,10 @@ def main_keyboard(user_id=None):
         [InlineKeyboardButton("📢 ثبت آگهی استخدام", callback_data="new_job")],
         [InlineKeyboardButton("👤 پروفایل من", callback_data="my_profile")],
     ]
-    # ✅ دکمه ادمین فقط برای ادمین
-    if user_id == ADMIN_ID:
+    if user_id == ADMIN_ID:   # ← فقط اگر ادمین بود
         buttons.append([InlineKeyboardButton("🛠 پنل مدیریت (ادمین)", callback_data="admin_panel")])
     return InlineKeyboardMarkup(buttons)
+
 
 def profile_edit_keyboard():
     return InlineKeyboardMarkup([
@@ -878,7 +878,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = get_or_create_user(PLATFORM, tg_uid)
 
     # 👇 دیگر دکمه ثبت‌نام به منو اضافه نمی‌شود
-    keyboard = list(main_keyboard().inline_keyboard)
+    keyboard = list(main_keyboard(tg_uid).inline_keyboard)
     
     if user and user["name"]:
         welcome = f"سلام {user['name']} عزیز! 🌱\nبه همراه خوش آمدی."
@@ -1076,7 +1076,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             "🎉 رزومه‌ات با موفقیت ثبت شد!\n"
             "از بخش «پروفایل من» می‌توانی اطلاعاتت را ببینی و بعداً عکس پروفایل و نمونه‌کارهایت را اضافه کنی.",
-            reply_markup=main_keyboard(),
+            reply_markup=main_keyboard(tg_uid),
         )
         return
 
@@ -1472,7 +1472,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ==========================================
     await update.message.reply_text(
         "از منوی اصلی یکی از گزینه‌ها را انتخاب کن.",
-        reply_markup=main_keyboard(),
+        reply_markup=main_keyboard(tg_uid),
     )
 
 
@@ -1499,7 +1499,11 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 (uid, photo_id, "__profile_photo__"),
             )
         context.user_data.pop("flow", None)
-        await update.message.reply_text("✅ عکس پروفایلت ثبت شد.", reply_markup=main_keyboard())
+        await update.message.reply_text(
+    "✅ عکس پروفایلت ثبت شد.",
+    reply_markup=main_keyboard(update.effective_user.id),
+)
+
         return
 
     # ---------- ۲. عکس نمونه‌کار ----------
@@ -1511,7 +1515,11 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 (uid, photo_id, caption),
             )
         context.user_data.pop("flow", None)
-        await update.message.reply_text("✅ نمونه‌کارت ثبت شد.", reply_markup=main_keyboard())
+        await update.message.reply_text(
+    "✅ نمونه‌کارت ثبت شد.",
+    reply_markup=main_keyboard(update.effective_user.id),
+)
+
         return
 
     # ---------- ۳. عکس آگهی (دیوار) ----------
@@ -1731,7 +1739,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "cancel_flow":
         context.user_data.pop("flow", None)
-        await q.message.reply_text("عملیات لغو شد.", reply_markup=main_keyboard())
+        await q.message.reply_text("عملیات لغو شد.", reply_markup=main_keyboard(tg_uid))
         return
 
     # ---------- ثبت‌نام ----------
@@ -2466,7 +2474,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text(
             "✅ آگهی شما ثبت شد و برای بررسی به اپراتور ارسال شد.\n"
             "پس از تأیید، آگهی شما منتشر خواهد شد.",
-            reply_markup=main_keyboard(),
+            reply_markup=main_keyboard(tg_uid),
         )
         return
     # ---------- تأیید/رد آگهی توسط مدیر ----------
@@ -2578,7 +2586,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ).fetchall()
             
         if not ads:
-            await q.message.reply_text(f"هیچ آگهی تأییدشده‌ای با عبارت «{query}» پیدا نشد.", reply_markup=main_keyboard())
+            await q.message.reply_text(f"هیچ آگهی تأییدشده‌ای با عبارت «{query}» پیدا نشد.", reply_markup=main_keyboard(tg_uid))            
             return
             
         await q.message.reply_text(f"🔎 {len(ads)} آگهی برای «{query}» پیدا شد:")
@@ -2648,8 +2656,9 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # اگر آگهی عکس نداشت، فقط متن بفرست
             await q.message.reply_text(text, reply_markup=reply_markup, parse_mode="HTML")
                 
-        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
-        return
+            await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
+            return
+        
     # ---------- منوی اصلی ----------
     if data == "browse_jobs":
         context.user_data.clear()
@@ -2813,7 +2822,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ).fetchall()
         context.user_data.pop("flow", None)
         if not jobs:
-            await q.message.reply_text(f"شغلی در «{chosen_city}» با تخصص «{specialty}» پیدا نشد.", reply_markup=main_keyboard())
+            await q.message.reply_text(f"شغلی در «{chosen_city}» با تخصص «{specialty}» پیدا نشد.", reply_markup=main_keyboard(tg_uid))
+
             return
         await q.message.reply_text(f"🔎 {len(jobs)} آگهی استخدام برای «{specialty}» در «{chosen_city}» پیدا شد:")
         for job in jobs:
@@ -2833,7 +2843,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if jd.get("contact_telegram"):
                 text += f"✈️ {html.escape(jd['contact_telegram'])}\n"
             await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📨 درخواست همکاری", callback_data=f"apply:{jd['id']}")]]), parse_mode="HTML")
-        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
+        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
         return
 
     if data.startswith("pick:workersearchcity:"):
@@ -2878,26 +2888,25 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         matched_ids.add(w["id"])
                 
                 workers = [{"id": wid} for wid in list(matched_ids)[:10]]
+                context.user_data.pop("flow", None)
 
-        context.user_data.pop("flow", None)
+                if not workers:
+                    await q.message.reply_text(
+                        f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
+                        reply_markup=main_keyboard(tg_uid),
+                    )
+                    return
 
-        if not workers:
-            await q.message.reply_text(
-                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
-                reply_markup=main_keyboard(),
-            )
-            return
-
-        await q.message.reply_text(
-            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
-        )
+                await q.message.reply_text(
+                    f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
+                )
 
         for w in workers:
             target_user_id = w["id"]
             # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود و به جای منو، راه‌های ارتباطی باشد
             await send_profile(q.message, target_user_id, owner_view=False)
 
-        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard())
+        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
         return
     # ---------- تکمیل جریان آگهی استخدام ----------
     if data == "skip_job_contact":
@@ -2994,7 +3003,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text(
             "✅ آگهی استخدام شما ثبت شد و برای بررسی به اپراتور ارسال شد.\n"
             "پس از تأیید، آگهی شما منتشر خواهد شد.",
-            reply_markup=main_keyboard(),
+            reply_markup=main_keyboard(tg_uid),
         )
         return
 
