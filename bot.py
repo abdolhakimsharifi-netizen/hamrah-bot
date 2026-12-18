@@ -653,6 +653,7 @@ def profile_edit_keyboard():
          InlineKeyboardButton("🖼 افزودن نمونه‌کار", callback_data="profile_add_sample")],
         [InlineKeyboardButton("🗂 مدیریت نمونه‌کارها", callback_data="portfolio_manage"),
          InlineKeyboardButton("📄 پیش نمایش رزومه", callback_data="preview_resume")],
+        [InlineKeyboardButton("📢 مدیریت آگهی‌های من", callback_data="user_ads_menu")], # ← خط جدید
         [InlineKeyboardButton("🏠 منوی اصلی", callback_data="main_menu")]
     ])
 
@@ -1174,80 +1175,50 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # ==========================================
-    # ۴. ثبت آگهی (دیوار)
-    # ==========================================
-    if flow == "ad_title":
-        context.user_data["ad_title"] = text[:100]
-        context.user_data["flow"] = "ad_description"
-        await update.message.reply_text("توضیحات کامل آگهی را وارد کنید:")
+        # ---------- ویرایش آگهی کاربر ----------
+        # ---------- ویرایش آگهی کاربر ----------
+    if flow == "user_edit_ad_title":
+        ad_id = context.user_data.get("edit_ad_id")
+        if ad_id:
+            with db_conn() as db:
+                db.execute("UPDATE ads SET title=? WHERE id=? AND user_id=?", (text[:100], ad_id, uid))
+        context.user_data.pop("flow", None)
+        context.user_data.pop("edit_ad_id", None)
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به آگهی‌های من", callback_data="user_ads_menu")]])
+        await update.message.reply_text("✅ عنوان آگهی به‌روزرسانی شد.", reply_markup=kb)
         return
 
-    if flow == "ad_description":
-        context.user_data["ad_description"] = text[:2000]
-        context.user_data["flow"] = "ad_price"
-        await update.message.reply_text("قیمت را وارد کنید (یا بنویسید «توافقی»):")
+    if flow == "user_edit_ad_desc":
+        ad_id = context.user_data.get("edit_ad_id")
+        if ad_id:
+            with db_conn() as db:
+                db.execute("UPDATE ads SET description=? WHERE id=? AND user_id=?", (text[:2000], ad_id, uid))
+        context.user_data.pop("flow", None)
+        context.user_data.pop("edit_ad_id", None)
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به آگهی‌های من", callback_data="user_ads_menu")]])
+        await update.message.reply_text("✅ توضیحات آگهی به‌روزرسانی شد.", reply_markup=kb)
         return
 
-    if flow == "ad_price":
-        context.user_data["ad_price"] = text[:50]
-        context.user_data["flow"] = "ad_city"
-        await update.message.reply_text("لطفاً نام شهر خود را بنویسید:")
+    if flow == "user_edit_ad_price":
+        ad_id = context.user_data.get("edit_ad_id")
+        if ad_id:
+            with db_conn() as db:
+                db.execute("UPDATE ads SET price=? WHERE id=? AND user_id=?", (text[:50], ad_id, uid))
+        context.user_data.pop("flow", None)
+        context.user_data.pop("edit_ad_id", None)
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به آگهی‌های من", callback_data="user_ads_menu")]])
+        await update.message.reply_text("✅ قیمت آگهی به‌روزرسانی شد.", reply_markup=kb)
         return
 
-    if flow in ("ad_city", "ad_city_confirm"):
-        query = text[:80]
-        matches = (
-            catalog_matches("cities", "ایران", "", query)
-            + catalog_matches("cities", "افغانستان", "", query)
-        )
-        seen = set()
-        matches = [m for m in matches if not (m in seen or seen.add(m))]
-        if query in matches:
-            matches.remove(query)
-        context.user_data["last_choices"] = matches
-        context.user_data["flow"] = "ad_city_confirm"
-        context.user_data["ad_city_manual"] = query
-        keyboard = [[InlineKeyboardButton(f"{query}", callback_data="adcity_manual")]]        
-        for i, city in enumerate(matches):
-            keyboard.append([InlineKeyboardButton(city, callback_data=f"pick:adcity:{i}")])
-        await update.message.reply_text(
-            "لطفاً شهر مورد نظر را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
-        return
-
-    if flow == "ad_phone":
-        phone = text.replace(" ", "").replace("-", "")
-        if not re.fullmatch(r"\+?\d{8,15}", phone):
-            await update.message.reply_text("شماره معتبر وارد کنید (فقط رقم).")
-            return
-        context.user_data["ad_phone"] = phone
-        context.user_data["flow"] = "ad_telegram"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_telegram")]]
-        if update.effective_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{update.effective_user.username}",
-                callback_data="use_my_ad_telegram",
-            )])
-        await update.message.reply_text(
-            "آیدی تلگرام خود را وارد کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
-        return
-
-    if flow == "ad_telegram":
-        username = text[:64].strip()
-        if username.lower() in ("ندارم", "-", "none", "/skip", "مایل نیستم"):
-            username = ""
-        elif username and not username.startswith("@"):
-            username = "@" + username
-        context.user_data["ad_telegram"] = username
-        context.user_data["flow"] = "ad_confirm"
-        preview = _ad_preview(context.user_data)
-        await update.message.reply_text(
-            preview, reply_markup=_ad_confirm_keyboard(), parse_mode=None,
-        )
+    if flow == "user_edit_ad_city":
+        ad_id = context.user_data.get("edit_ad_id")
+        if ad_id:
+            with db_conn() as db:
+                db.execute("UPDATE ads SET city=? WHERE id=? AND user_id=?", (text[:80], ad_id, uid))
+        context.user_data.pop("flow", None)
+        context.user_data.pop("edit_ad_id", None)
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به آگهی‌های من", callback_data="user_ads_menu")]])
+        await update.message.reply_text("✅ شهر آگهی به‌روزرسانی شد.", reply_markup=kb)
         return
 
     # ==========================================
@@ -1663,6 +1634,45 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
         await q.message.reply_text(f"🗑 آگهی استخدام #{job_id} حذف شد.")
         return
+
+        # ---------- مدیریت آگهی‌های کاربر ----------
+    if data == "user_ads_menu":
+        await user_ads_menu(update, context)
+        return
+
+    if data.startswith("user_edit_ad:"):
+        ad_id = int(data.split(":")[1])
+        await user_edit_ad_start(update, context, ad_id)
+        return
+
+    if data.startswith("user_edit_ad_field:"):
+        parts = data.split(":")
+        field = parts[1]       # title, desc, price, city
+        ad_id = int(parts[2])
+
+        # بررسی مالکیت آگهی
+        with db_conn() as db:
+            ad = db.execute("SELECT * FROM ads WHERE id=? AND user_id=?", (ad_id, uid)).fetchone()
+        if not ad:
+            return await q.message.reply_text("آگهی پیدا نشد یا متعلق به شما نیست.")
+
+        context.user_data["edit_ad_id"] = ad_id
+        context.user_data["edit_ad_field"] = field
+
+        prompts = {
+            "title": f"عنوان فعلی: {ad['title']}\n\nعنوان جدید را وارد کنید:",
+            "desc": f"توضیحات فعلی:\n{ad['description']}\n\nتوضیحات جدید را وارد کنید:",
+            "price": f"قیمت فعلی: {ad['price']}\n\nقیمت جدید را وارد کنید (یا بنویسید «توافقی»):",
+            "city": f"شهر فعلی: {ad['city']}\n\nنام شهر جدید را وارد کنید:",
+        }
+        context.user_data["flow"] = f"user_edit_ad_{field}"
+        await q.message.reply_text(prompts[field])
+        return    
+
+    if data.startswith("user_delete_ad:"):
+        ad_id = int(data.split(":")[1])
+        await user_delete_ad_do(update, context, ad_id)
+        return    
 
         # ---------- مدیریت کل آگهی‌های استخدام ----------
     if data == "admin_all_jobs_menu":
@@ -4050,6 +4060,75 @@ async def admin_view_ad(update: Update, context: ContextTypes.DEFAULT_TYPE, ad_i
             await target.reply_text(text, reply_markup=kb)
     else:
         await target.reply_text(text, reply_markup=kb)
+
+# ============================================================
+# مدیریت آگهی‌های خود کاربر
+# ============================================================
+
+async def user_ads_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    await q.answer()
+    user = get_or_create_user(PLATFORM, q.from_user.id)
+    uid = user["id"]
+
+    with db_conn() as db:
+        ads = db.execute(
+            "SELECT id, title, status, city, created_at FROM ads WHERE user_id=? ORDER BY id DESC",
+            (uid,)
+        ).fetchall()
+
+    if not ads:
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت", callback_data="profile_edit")]])
+        return await q.message.reply_text("شما هنوز هیچ آگهی‌ای ثبت نکرده‌اید.", reply_markup=kb)
+
+    await q.message.reply_text("📢 آگهی‌های شما:")
+    for ad in ads:
+        status_fa = {"pending": "⏳ در انتظار تأیید", "approved": "✅ تأیید شده", "rejected": "❌ رد شده"}.get(ad["status"], ad["status"])
+        text = (
+            f"عنوان: {ad['title']}\n"
+            f"📍 {ad['city']}\n"
+            f"وضعیت: {status_fa}\n"
+            f"🗓 {ad['created_at']}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("✏️ اصلاح", callback_data=f"user_edit_ad:{ad['id']}"),
+             InlineKeyboardButton("🗑 حذف", callback_data=f"user_delete_ad:{ad['id']}")],
+        ])
+        await q.message.reply_text(text, reply_markup=kb)        
+
+async def user_edit_ad_start(update: Update, context: ContextTypes.DEFAULT_TYPE, ad_id: int):
+    """شروع ویرایش آگهی کاربر - نمایش منوی انتخاب فیلد"""
+    q = update.callback_query
+    await q.answer()
+    user = get_or_create_user(PLATFORM, q.from_user.id)
+    uid = user["id"]
+
+    with db_conn() as db:
+        ad = db.execute("SELECT * FROM ads WHERE id=? AND user_id=?", (ad_id, uid)).fetchone()
+
+    if not ad:
+        return await q.message.reply_text("آگهی پیدا نشد یا متعلق به شما نیست.")
+
+    # ذخیره ad_id برای مراحل بعد
+    context.user_data["edit_ad_id"] = ad_id
+
+    # نمایش اطلاعات فعلی + منوی انتخاب فیلد
+    text = (
+        f"✏️ ویرایش آگهی #{ad_id}\n\n"
+        f"📝 عنوان فعلی: {ad['title']}\n"
+        f"📄 توضیحات فعلی: {(ad['description'][:50] + '...') if len(ad['description']) > 50 else ad['description']}\n"
+        f"💰 قیمت فعلی: {ad['price']}\n"
+        f"📍 شهر فعلی: {ad['city']}\n\n"
+        f"کدام بخش را می‌خواهید ویرایش کنید؟"
+    )
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("📝 عنوان", callback_data=f"user_edit_ad_field:title:{ad_id}"),
+         InlineKeyboardButton("📄 توضیحات", callback_data=f"user_edit_ad_field:desc:{ad_id}")],
+        [InlineKeyboardButton("💰 قیمت", callback_data=f"user_edit_ad_field:price:{ad_id}"),
+         InlineKeyboardButton("📍 شهر", callback_data=f"user_edit_ad_field:city:{ad_id}")],
+        [InlineKeyboardButton("🔙 بازگشت به لیست آگهی‌ها", callback_data="user_ads_menu")],
+    ])
+    await q.message.reply_text(text, reply_markup=kb)        
 
 def main():
     init_db()
