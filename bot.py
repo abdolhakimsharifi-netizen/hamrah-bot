@@ -79,6 +79,15 @@ def init_db():
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
 
+        CREATE TABLE IF NOT EXISTS admin_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            direction TEXT NOT NULL,
+            text TEXT NOT NULL DEFAULT '',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_admin_messages_user ON admin_messages(user_id);
+
         CREATE TABLE IF NOT EXISTS platform_accounts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -935,6 +944,54 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = get_or_create_user(PLATFORM, tg_uid)
     uid = user["id"]
     flow = context.user_data.get("flow")
+        # ---------- ادمین در حال ارسال پیام به کاربر ----------
+    if context.user_data.get("admin_msg_mode") and update.effective_user.id == ADMIN_ID:
+        target_user_id = context.user_data.pop("admin_msg_target_user", None)
+        context.user_data.pop("admin_msg_mode", None)
+        if target_user_id:
+            with db_conn() as db:
+                row = db.execute(
+                    "SELECT platform_uid FROM platform_accounts WHERE user_id=? AND platform='telegram'",
+                    (target_user_id,)
+                ).fetchone()
+                db.execute(
+                    "INSERT INTO admin_messages(user_id, direction, text) VALUES(?,?,?)",
+                    (target_user_id, "to_user", text),
+                )
+            if row:
+                try:
+                    kb = InlineKeyboardMarkup([[
+                        InlineKeyboardButton("✍️ پاسخ به مدیریت", callback_data="user_reply_to_admin")
+                    ]])
+                    await context.bot.send_message(
+                        chat_id=row["platform_uid"],
+                        text=f"🛡 پیام از طرف مدیریت ربات:\n\n{text}\n\n✍️ برای پاسخ، روی دکمه زیر بزنید.",
+                        reply_markup=kb,
+                    )
+                    await update.message.reply_text("✅ پیام برای کاربر ارسال شد.")
+                except Exception as e:
+                    await update.message.reply_text(f"❌ ارسال ناموفق: {e}")
+            else:
+                await update.message.reply_text("❌ کاربر تلگرامی پیدا نشد.")
+        return
+
+    # ---------- پاسخ کاربر به ادمین ----------
+    if context.user_data.get("reply_to_admin"):
+        context.user_data.pop("reply_to_admin", None)
+        with db_conn() as db:
+            db.execute(
+                "INSERT INTO admin_messages(user_id, direction, text) VALUES(?,?,?)",
+                (uid, "to_admin", text),
+            )
+        try:
+            await context.bot.send_message(
+                chat_id=ADMIN_ID,
+                text=f"📩 پاسخ کاربر #{uid}:\n\n{text}",
+            )
+            await update.message.reply_text("✅ پیام شما برای مدیریت ارسال شد.")
+        except Exception as e:
+            await update.message.reply_text(f"❌ ارسال ناموفق: {e}")
+        return
         # ---------- جستجوی ادمین در آگهی‌های استخدام ----------
     if context.user_data.get("admin_jobs_search_mode") and update.effective_user.id == ADMIN_ID:
         query = text.strip()
@@ -1560,6 +1617,25 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "ignore":
         return
+
+    if data.startswith("admin_view_user:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        user_id = int(data.split(":")[1])
+        await admin_view_user(update, context, user_id)
+        return 
+    
+    if data.startswith("admin_msg_user:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        user_id = int(data.split(":")[1])
+        await admin_message_user_start(update, context, user_id)
+        return
+
+    if data == "user_reply_to_admin":
+        context.user_data["reply_to_admin"] = True
+        await q.message.reply_text("✍️ پیام خود را بنویسید تا برای مدیریت ارسال شود:")
+        return   
 
         # ---------- پنل ادمین ----------
     if data == "admin_panel":
@@ -3260,7 +3336,7 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await target.reply_text("🛠 پنل مدیریت ادمین\n\nیک بخش را انتخاب کنید:", reply_markup=keyboard)
 
 async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
-    """لیست کاربران با صفحه‌بندی"""
+    """لیست کاربران با صفحه‌بندی و دکمه مشاهده جزئیات"""
     q = update.callback_query
     if q:
         await q.answer()
@@ -3269,13 +3345,13 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
         target = update.message
 
     if update.effective_user.id != ADMIN_ID:
-        return
+        return await target.reply_text("⛔ دسترسی ندارید.")
 
     per_page = 10
     with db_conn() as db:
         total = db.execute("SELECT COUNT(*) as c FROM users").fetchone()["c"]
         users = db.execute(
-            "SELECT id, name, city, country, phone, telegram_username, role, created_at "
+            "SELECT id, name, city, country, phone, role, created_at "
             "FROM users ORDER BY id DESC LIMIT ? OFFSET ?",
             (per_page, page * per_page),
         ).fetchall()
@@ -3284,15 +3360,12 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
         await target.reply_text("هیچ کاربری یافت نشد.")
         return
 
-    lines = [f"👥 کاربران (صفحه {page + 1} از {(total - 1) // per_page + 1}):\n"]
-    for u in users:
-        lines.append(
-            f"🆔 {u['id']} | 👤 {u['name'] or 'بی‌نام'} | "
-            f"📍 {u['city'] or '—'}، {u['country'] or '—'} | "
-            f"📞 {u['phone'] or '—'}"
-        )
-
     buttons = []
+    for u in users:
+        name_short = (u["name"] or "بی‌نام")[:30]
+        label = f"👤 {name_short} | 📍 {u['city'] or '—'} | 🆔 {u['id']}"
+        buttons.append([InlineKeyboardButton(label, callback_data=f"admin_view_user:{u['id']}")])
+
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_users:{page - 1}"))
@@ -3300,9 +3373,11 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
         nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_users:{page + 1}"))
     if nav:
         buttons.append(nav)
+
     buttons.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel")])
 
-    await target.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
+    text = f"👥 کاربران (صفحه {page + 1} از {(total - 1) // per_page + 1})\n\nروی هر کاربر بزنید تا جزئیات کامل را ببینید:"
+    await target.reply_text(text, reply_markup=InlineKeyboardMarkup(buttons))
 
 
 async def admin_list_ads(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
@@ -4128,7 +4203,73 @@ async def user_edit_ad_start(update: Update, context: ContextTypes.DEFAULT_TYPE,
     ])
     # ⬆️⬆️⬆️ پایان بخش تغییر یافته ⬆️⬆️⬆️
 
-    await q.message.reply_text(text, reply_markup=kb)        
+    await q.message.reply_text(text, reply_markup=kb)     
+
+async def admin_view_user(update: Update, context: ContextTypes.DEFAULT_TYPE, user_id: int):
+    """نمایش کامل پروفایل یک کاربر برای ادمین + دکمه ارسال پیام"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        user = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        specs = [r["title"] for r in db.execute(
+            "SELECT title FROM specialties WHERE user_id=? ORDER BY position", (user_id,)
+        ).fetchall()]
+        portfolio_count = db.execute(
+            "SELECT COUNT(*) as c FROM portfolio WHERE user_id=? AND caption!='__profile_photo__'",
+            (user_id,)
+        ).fetchone()["c"]
+
+    if not user:
+        return await target.reply_text("کاربر پیدا نشد.")
+
+    text = (
+        f"👤 پروفایل کاربر #{user['id']}\n\n"
+        f"📝 نام: {user['name'] or '—'}\n"
+        f"🌍 کشور: {user['country'] or '—'}\n"
+        f"📍 شهر: {user['city'] or '—'}\n"
+        f"🧰 دسته: {user['category'] or '—'}\n"
+        f"💼 تخصص‌ها: {'، '.join(specs) if specs else '—'}\n"
+        f"📞 شماره تلفن: {user['phone'] or '—'} (نمایش عمومی: {'بله' if user['phone_public'] else 'خیر'})\n"
+        f"✈️ آیدی تلگرام: {user['telegram_username'] or '—'} (نمایش عمومی: {'بله' if user['telegram_public'] else 'خیر'})\n"
+        f"📄 توضیحات/رزومه: {user['resume'] or '—'}\n"
+        f"🖼 تعداد نمونه‌کار: {portfolio_count}\n"
+        f"🗓 تاریخ عضویت: {user['created_at']}"
+    )
+
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("✉️ ارسال پیام به کاربر", callback_data=f"admin_msg_user:{user_id}")],
+        [InlineKeyboardButton("🖼 مشاهده رزومه/پروفایل گرافیکی", callback_data=f"show_profile_admin:{user_id}")],
+        [InlineKeyboardButton("🔙 بازگشت به لیست کاربران", callback_data="admin_users:0")],
+    ])
+    await target.reply_text(text, reply_markup=kb)    
+
+async def admin_message_user_start(update: Update, context: ContextTypes.DEFAULT_TYPE, user_id: int):
+    """ادمین می‌خواهد به کاربر پیام بدهد"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    context.user_data["admin_msg_target_user"] = user_id
+    context.user_data["admin_msg_mode"] = True
+    await target.reply_text(
+        f"✉️ پیام خود را برای کاربر #{user_id} بنویسید.\n"
+        f"(این پیام از طرف «🛡 مدیریت ربات» برای کاربر ارسال می‌شود و هویت شما مخفی می‌ماند.)"
+    )    
+
 
 def main():
     init_db()
