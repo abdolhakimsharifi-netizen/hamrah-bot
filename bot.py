@@ -934,6 +934,35 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = get_or_create_user(PLATFORM, tg_uid)
     uid = user["id"]
     flow = context.user_data.get("flow")
+        # ---------- جستجوی ادمین در آگهی‌های استخدام ----------
+    if context.user_data.get("admin_jobs_search_mode") and update.effective_user.id == ADMIN_ID:
+        query = text.strip()
+        context.user_data.pop("admin_jobs_search_mode", None)
+        with db_conn() as db:
+            jobs = db.execute(
+                "SELECT j.*, u.name as employer_name FROM jobs j JOIN users u ON j.employer_id=u.id "
+                "WHERE j.status='approved' AND (j.title LIKE ? OR j.city LIKE ? OR j.specialty LIKE ? OR j.description LIKE ?) "
+                "ORDER BY j.id DESC LIMIT 20",
+                (f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
+            ).fetchall()
+        if not jobs:
+            await update.message.reply_text(f"هیچ آگهی استخدامی با «{query}» یافت نشد.")
+            return
+        for job in jobs:
+            text_msg = (
+                f"💼 آگهی استخدام #{job['id']}\n"
+                f"👤 {job['employer_name'] or 'بی‌نام'}\n"
+                f"📝 {job['title']}\n"
+                f"🧰 {job['specialty']}\n"
+                f"📍 {job['city']} | 💰 {job['wage']}\n"
+                f"🗓 {job['created_at']}"
+            )
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
+                 InlineKeyboardButton("🗑 حذف", callback_data=f"admin_delete_job:{job['id']}")],
+            ])
+            await update.message.reply_text(text_msg, reply_markup=kb)
+        return
 
     if flow and flow.endswith("_search"):
         context.user_data.pop("last_choices", None)
@@ -1634,6 +1663,58 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
         await q.message.reply_text(f"🗑 آگهی استخدام #{job_id} حذف شد.")
         return
+
+        # ---------- مدیریت کل آگهی‌های استخدام ----------
+    if data == "admin_all_jobs_menu":
+        await admin_all_jobs_menu(update, context)
+        return
+
+    if data.startswith("admin_jobs_range:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        _, kind, page = data.split(":")
+        await admin_jobs_by_range(update, context, kind, int(page))
+        return
+
+    if data.startswith("admin_jobs_months:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        page = int(data.split(":")[1])
+        await admin_jobs_months(update, context, page)
+        return
+
+    if data.startswith("admin_jobs_month:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        _, ym, page = data.split(":")
+        await admin_jobs_month_days(update, context, ym, int(page))
+        return
+
+    if data.startswith("admin_jobs_day:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        _, date_str, page = data.split(":")
+        await admin_jobs_day(update, context, date_str, int(page))
+        return
+
+    if data == "admin_jobs_search":
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        await admin_jobs_search_start(update, context)
+        return
+
+    if data.startswith("admin_view_job:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        job_id = int(data.split(":")[1])
+        await admin_view_job(update, context, job_id)
+        return
+
+    if data == "admin_jobs_all":
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        await admin_jobs_by_range(update, context, "all", 0)
+        return    
 
     if data.startswith("admin_reject_catalog:"):
         req_id = int(data.split(":")[1])
@@ -3109,15 +3190,16 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         jobs_pending = db.execute("SELECT COUNT(*) as c FROM jobs WHERE status='pending'").fetchone()["c"]
         catalog_reqs = db.execute("SELECT COUNT(*) as c FROM catalog_requests WHERE status='pending'").fetchone()["c"]
 
-    keyboard = InlineKeyboardMarkup([
+        keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton(f"👥 کاربران ({users_count})", callback_data="admin_users:0")],
         [InlineKeyboardButton(f"📢 آگهی‌های در انتظار ({ads_pending})", callback_data="admin_ads:0")],
         [InlineKeyboardButton(f"💼 آگهی‌های استخدام در انتظار ({jobs_pending})", callback_data="admin_jobs:0")],
         [InlineKeyboardButton(f"📥 درخواست‌های کاتالوگ ({catalog_reqs})", callback_data="admin_catalog:0")],
+        [InlineKeyboardButton("📚 کل آگهی‌های منتشرشده", callback_data="admin_all_ads_menu")],
+        [InlineKeyboardButton("💼 کل آگهی‌های استخدام منتشرشده", callback_data="admin_all_jobs_menu")],
         [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="main_menu")],
     ])
     await target.reply_text("🛠 پنل مدیریت ادمین\n\nیک بخش را انتخاب کنید:", reply_markup=keyboard)
-
 
 async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
     """لیست کاربران با صفحه‌بندی"""
@@ -3327,6 +3409,301 @@ async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("⛔ دسترسی ندارید.")
         return
     await admin_panel(update, context)
+
+    # ============================================================
+# توابع کمکی برای مدیریت تاریخ آگهی‌های استخدام
+# ============================================================
+
+def _job_date_range(kind: str):
+    """بازه زمانی بر اساس نوع برای آگهی‌های استخدام"""
+    now = datetime.now()
+    if kind == "today":
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
+    elif kind == "yesterday":
+        start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
+    elif kind == "week":
+        start = (now - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = now + timedelta(days=1)
+    elif kind == "month":
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        end = now + timedelta(days=1)
+    elif kind == "all":
+        return "1970-01-01 00:00:00", "2100-01-01 00:00:00"
+    else:
+        return None, None
+    return start.strftime("%Y-%m-%d %H:%M:%S"), end.strftime("%Y-%m-%d %H:%M:%S")
+
+async def admin_all_jobs_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """منوی اصلی مدیریت آگهی‌های استخدام منتشرشده"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        total = db.execute("SELECT COUNT(*) as c FROM jobs WHERE status='approved'").fetchone()["c"]
+
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("📅 امروز", callback_data="admin_jobs_range:today:0"),
+         InlineKeyboardButton("📆 دیروز", callback_data="admin_jobs_range:yesterday:0")],
+        [InlineKeyboardButton("🗓 این هفته", callback_data="admin_jobs_range:week:0"),
+         InlineKeyboardButton("📊 این ماه", callback_data="admin_jobs_range:month:0")],
+        [InlineKeyboardButton("🔍 جستجو در آگهی‌های استخدام", callback_data="admin_jobs_search")],
+        [InlineKeyboardButton("📅 انتخاب ماه و روز", callback_data="admin_jobs_months:0")],
+        [InlineKeyboardButton(f"📋 همه آگهی‌های استخدام ({total})", callback_data="admin_jobs_all:0")],
+        [InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel")],
+    ])
+    await target.reply_text(
+        f"💼 کل آگهی‌های استخدام منتشرشده ({total} آگهی)\n\nبازه زمانی را انتخاب کنید:",
+        reply_markup=keyboard,
+    )
+
+async def admin_jobs_by_range(update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str, page: int = 0):
+    """نمایش آگهی‌های استخدام در یک بازه زمانی"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    start, end = _job_date_range(kind)
+    if not start:
+        return await target.reply_text("بازه نامعتبر است.")
+
+    per_page = 5
+    with db_conn() as db:
+        total = db.execute(
+            "SELECT COUNT(*) as c FROM jobs WHERE status='approved' AND created_at >= ? AND created_at < ?",
+            (start, end),
+        ).fetchone()["c"]
+        jobs = db.execute(
+            "SELECT j.*, u.name as employer_name FROM jobs j JOIN users u ON j.employer_id=u.id "
+            "WHERE j.status='approved' AND j.created_at >= ? AND j.created_at < ? "
+            "ORDER BY j.id DESC LIMIT ? OFFSET ?",
+            (start, end, per_page, page * per_page),
+        ).fetchall()
+
+    labels = {"today": "امروز", "yesterday": "دیروز", "week": "این هفته", "month": "این ماه", "all": "همه"}
+    if not jobs:
+        await target.reply_text(f"📭 هیچ آگهی استخدامی در «{labels.get(kind, kind)}» یافت نشد.")
+        return
+
+    for job in jobs:
+        text = (
+            f"💼 آگهی استخدام #{job['id']}\n"
+            f"👤 کارفرما: {job['employer_name'] or 'بی‌نام'} (ID: {job['employer_id']})\n"
+            f"📝 {job['title']}\n"
+            f"🧰 تخصص: {job['specialty']}\n"
+            f"📍 {job['city']} | 👥 {job['headcount']} نفر\n"
+            f"💰 {job['wage']}\n"
+            f"🗓 {job['created_at']}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
+             InlineKeyboardButton("🗑 حذف", callback_data=f"admin_delete_job:{job['id']}")],
+        ])
+        await target.reply_text(text, reply_markup=kb)
+
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_jobs_range:{kind}:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_jobs_range:{kind}:{page + 1}"))
+    if nav:
+        await target.reply_text(
+            f"صفحه {page + 1} از {(total - 1) // per_page + 1}",
+            reply_markup=InlineKeyboardMarkup([nav]),
+        )
+
+async def admin_jobs_months(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
+    """لیست ماه‌های دارای آگهی استخدام"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        months = db.execute(
+            "SELECT substr(created_at,1,7) as ym, COUNT(*) as c FROM jobs "
+            "WHERE status='approved' GROUP BY ym ORDER BY ym DESC LIMIT 20"
+        ).fetchall()
+
+    if not months:
+        return await target.reply_text("هیچ آگهی استخدام منتشرشده‌ای وجود ندارد.")
+
+    buttons = []
+    for m in months:
+        ym = m["ym"]
+        buttons.append([InlineKeyboardButton(
+            f"📅 {ym} ({m['c']} آگهی)", callback_data=f"admin_jobs_month:{ym}:0"
+        )])
+    buttons.append([InlineKeyboardButton("🔙 بازگشت", callback_data="admin_all_jobs_menu")])
+    await target.reply_text("ماه مورد نظر را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(buttons))        
+
+async def admin_jobs_month_days(update: Update, context: ContextTypes.DEFAULT_TYPE, ym: str, page: int = 0):
+    """نمایش روزهای یک ماه خاص برای آگهی‌های استخدام"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        days = db.execute(
+            "SELECT substr(created_at,1,10) as d, COUNT(*) as c FROM jobs "
+            "WHERE status='approved' AND substr(created_at,1,7)=? "
+            "GROUP BY d ORDER BY d DESC",
+            (ym,),
+        ).fetchall()
+
+    if not days:
+        return await target.reply_text(f"در ماه {ym} آگهی استخدامی یافت نشد.")
+
+    buttons = []
+    for d in days:
+        date_str = d["d"]
+        buttons.append([InlineKeyboardButton(
+            f"📆 {date_str} ({d['c']} آگهی)", callback_data=f"admin_jobs_day:{date_str}:0"
+        )])
+    buttons.append([InlineKeyboardButton("🔙 بازگشت به ماه‌ها", callback_data="admin_jobs_months:0")])
+    await target.reply_text(f"روزهای ماه {ym}:", reply_markup=InlineKeyboardMarkup(buttons))
+
+async def admin_jobs_day(update: Update, context: ContextTypes.DEFAULT_TYPE, date_str: str, page: int = 0):
+    """نمایش آگهی‌های استخدام یک روز خاص"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    per_page = 5
+    start = f"{date_str} 00:00:00"
+    end = f"{date_str} 23:59:59"
+    with db_conn() as db:
+        total = db.execute(
+            "SELECT COUNT(*) as c FROM jobs WHERE status='approved' AND created_at BETWEEN ? AND ?",
+            (start, end),
+        ).fetchone()["c"]
+        jobs = db.execute(
+            "SELECT j.*, u.name as employer_name FROM jobs j JOIN users u ON j.employer_id=u.id "
+            "WHERE j.status='approved' AND j.created_at BETWEEN ? AND ? "
+            "ORDER BY j.id DESC LIMIT ? OFFSET ?",
+            (start, end, per_page, page * per_page),
+        ).fetchall()
+
+    if not jobs:
+        return await target.reply_text(f"در تاریخ {date_str} آگهی استخدامی یافت نشد.")
+
+    for job in jobs:
+        text = (
+            f"💼 آگهی استخدام #{job['id']}\n"
+            f"👤 کارفرما: {job['employer_name'] or 'بی‌نام'}\n"
+            f"📝 {job['title']}\n"
+            f"🧰 تخصص: {job['specialty']}\n"
+            f"📍 {job['city']} | 👥 {job['headcount']} نفر\n"
+            f"💰 {job['wage']}\n"
+            f"🗓 {job['created_at']}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
+             InlineKeyboardButton("🗑 حذف", callback_data=f"admin_delete_job:{job['id']}")],
+        ])
+        await target.reply_text(text, reply_markup=kb)
+
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_jobs_day:{date_str}:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_jobs_day:{date_str}:{page + 1}"))
+    nav.append(InlineKeyboardButton("🔙 بازگشت به روزها", callback_data=f"admin_jobs_month:{date_str[:7]}:0"))
+    await target.reply_text("ناوبری:", reply_markup=InlineKeyboardMarkup([nav]))    
+
+async def admin_jobs_search_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """شروع جستجو در آگهی‌های استخدام"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    context.user_data["admin_jobs_search_mode"] = True
+    await target.reply_text("🔍 عبارت جستجو را بنویسید (عنوان، شهر، یا تخصص):")
+
+async def admin_view_job(update: Update, context: ContextTypes.DEFAULT_TYPE, job_id: int):
+    """نمایش کامل یک آگهی استخدام"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        job = db.execute(
+            "SELECT j.*, u.name as employer_name, u.phone as employer_phone, u.telegram_username "
+            "FROM jobs j JOIN users u ON j.employer_id=u.id WHERE j.id=?",
+            (job_id,),
+        ).fetchone()
+        apps_count = db.execute(
+            "SELECT COUNT(*) as c FROM applications WHERE job_id=?", (job_id,)
+        ).fetchone()["c"]
+
+    if not job:
+        return await target.reply_text("آگهی استخدام پیدا نشد.")
+
+    text = (
+        f"💼 آگهی استخدام #{job['id']}\n\n"
+        f"👤 کارفرما: {job['employer_name'] or 'بی‌نام'} (ID: {job['employer_id']})\n"
+        f"📞 {job['employer_phone'] or '—'} | ✈️ {job['employer_telegram'] or '—'}\n\n"
+        f"📝 عنوان: {job['title']}\n"
+        f"📄 شرح: {job['description']}\n"
+        f"🧰 تخصص: {job['specialty']}\n"
+        f"📍 شهر: {job['city']}\n"
+        f"👥 تعداد نیرو: {job['headcount']}\n"
+        f"🤝 همکاری: {job['cooperation'] or '—'}\n"
+        f"💰 دستمزد: {job['wage'] or '—'}\n"
+        f"📞 تماس: {job['contact_phone'] or '—'}\n"
+        f"✈️ تلگرام: {job['contact_telegram'] or '—'}\n"
+        f"🗓 تاریخ: {job['created_at']}\n"
+        f"📊 درخواست‌های همکاری: {apps_count}\n"
+        f"وضعیت: {job['status']}"
+    )
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🗑 حذف کامل", callback_data=f"admin_delete_job:{job_id}")],
+        [InlineKeyboardButton("🔙 بازگشت", callback_data="admin_all_jobs_menu")],
+    ])
+    await target.reply_text(text, reply_markup=kb)
 
 
 def main():
