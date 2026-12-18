@@ -633,6 +633,8 @@ def main_keyboard():
         [InlineKeyboardButton("👷 دنبال نیروی کار هستم", callback_data="search_workers")],
         [InlineKeyboardButton("📢 ثبت آگهی استخدام", callback_data="new_job")],
         [InlineKeyboardButton("👤 پروفایل من", callback_data="my_profile")],
+        [InlineKeyboardButton("🛠 پنل مدیریت (ادمین)", callback_data="admin_panel")],  # ← خط جدید
+
     ])
 
 
@@ -1553,6 +1555,82 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = user["id"]
 
     if data == "ignore":
+        return
+
+        # ---------- پنل ادمین ----------
+    if data == "admin_panel":
+        await admin_panel(update, context)
+        return
+
+    if data.startswith("admin_users:"):
+        page = int(data.split(":")[1])
+        await admin_list_users(update, context, page)
+        return
+
+    if data.startswith("admin_ads:"):
+        page = int(data.split(":")[1])
+        await admin_list_ads(update, context, page)
+        return
+
+    if data.startswith("admin_jobs:"):
+        page = int(data.split(":")[1])
+        await admin_list_jobs(update, context, page)
+        return
+
+    if data.startswith("admin_catalog:"):
+        page = int(data.split(":")[1])
+        await admin_list_catalog(update, context, page)
+        return
+
+    if data.startswith("admin_approve_ad:"):
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            db.execute("UPDATE ads SET status='approved' WHERE id=?", (ad_id,))
+        await q.message.reply_text(f"✅ آگهی #{ad_id} تأیید شد.")
+        return
+
+    if data.startswith("admin_reject_ad:"):
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            db.execute("UPDATE ads SET status='rejected' WHERE id=?", (ad_id,))
+        await q.message.reply_text(f"❌ آگهی #{ad_id} رد شد.")
+        return
+
+    if data.startswith("admin_delete_ad:"):
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            db.execute("DELETE FROM ad_photos WHERE ad_id=?", (ad_id,))
+            db.execute("DELETE FROM ads WHERE id=?", (ad_id,))
+        await q.message.reply_text(f"🗑 آگهی #{ad_id} حذف شد.")
+        return
+
+    if data.startswith("admin_approve_job:"):
+        job_id = int(data.split(":")[1])
+        with db_conn() as db:
+            db.execute("UPDATE jobs SET status='approved' WHERE id=?", (job_id,))
+        await q.message.reply_text(f"✅ آگهی استخدام #{job_id} تأیید شد.")
+        return
+
+    if data.startswith("admin_reject_job:"):
+        job_id = int(data.split(":")[1])
+        with db_conn() as db:
+            db.execute("UPDATE jobs SET status='rejected' WHERE id=?", (job_id,))
+        await q.message.reply_text(f"❌ آگهی استخدام #{job_id} رد شد.")
+        return
+
+    if data.startswith("admin_delete_job:"):
+        job_id = int(data.split(":")[1])
+        with db_conn() as db:
+            db.execute("DELETE FROM applications WHERE job_id=?", (job_id,))
+            db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+        await q.message.reply_text(f"🗑 آگهی استخدام #{job_id} حذف شد.")
+        return
+
+    if data.startswith("admin_reject_catalog:"):
+        req_id = int(data.split(":")[1])
+        with db_conn() as db:
+            db.execute("UPDATE catalog_requests SET status='rejected' WHERE id=?", (req_id,))
+        await q.message.reply_text(f"❌ درخواست #{req_id} رد شد.")
         return
 
     if data.startswith("show_contact:"):
@@ -2993,10 +3071,252 @@ def register_handlers(app: Application):
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("publish_logo", publish_logo))
     app.add_handler(CommandHandler("link", link_command))
+    app.add_handler(CommandHandler("admin", admin_command))
     app.add_handler(CommandHandler("link_from_other", link_from_other_command))
     app.add_handler(CallbackQueryHandler(callbacks))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
+
+# ============================================================
+# قسمت ۵: پنل مدیریت ادمین
+# ============================================================
+
+async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """نمایش پنل اصلی ادمین"""
+    if update.callback_query:
+        target = update.callback_query.message
+        await update.callback_query.answer()
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        await target.reply_text("⛔ دسترسی ندارید.")
+        return
+
+    with db_conn() as db:
+        users_count = db.execute("SELECT COUNT(*) as c FROM users").fetchone()["c"]
+        ads_pending = db.execute("SELECT COUNT(*) as c FROM ads WHERE status='pending'").fetchone()["c"]
+        jobs_pending = db.execute("SELECT COUNT(*) as c FROM jobs WHERE status='pending'").fetchone()["c"]
+        catalog_reqs = db.execute("SELECT COUNT(*) as c FROM catalog_requests WHERE status='pending'").fetchone()["c"]
+
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton(f"👥 کاربران ({users_count})", callback_data="admin_users:0")],
+        [InlineKeyboardButton(f"📢 آگهی‌های در انتظار ({ads_pending})", callback_data="admin_ads:0")],
+        [InlineKeyboardButton(f"💼 آگهی‌های استخدام در انتظار ({jobs_pending})", callback_data="admin_jobs:0")],
+        [InlineKeyboardButton(f"📥 درخواست‌های کاتالوگ ({catalog_reqs})", callback_data="admin_catalog:0")],
+        [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="main_menu")],
+    ])
+    await target.reply_text("🛠 پنل مدیریت ادمین\n\nیک بخش را انتخاب کنید:", reply_markup=keyboard)
+
+
+async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
+    """لیست کاربران با صفحه‌بندی"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return
+
+    per_page = 10
+    with db_conn() as db:
+        total = db.execute("SELECT COUNT(*) as c FROM users").fetchone()["c"]
+        users = db.execute(
+            "SELECT id, name, city, country, phone, telegram_username, role, created_at "
+            "FROM users ORDER BY id DESC LIMIT ? OFFSET ?",
+            (per_page, page * per_page),
+        ).fetchall()
+
+    if not users:
+        await target.reply_text("هیچ کاربری یافت نشد.")
+        return
+
+    lines = [f"👥 کاربران (صفحه {page + 1} از {(total - 1) // per_page + 1}):\n"]
+    for u in users:
+        lines.append(
+            f"🆔 {u['id']} | 👤 {u['name'] or 'بی‌نام'} | "
+            f"📍 {u['city'] or '—'}، {u['country'] or '—'} | "
+            f"📞 {u['phone'] or '—'}"
+        )
+
+    buttons = []
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_users:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_users:{page + 1}"))
+    if nav:
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel")])
+
+    await target.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
+
+
+async def admin_list_ads(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
+    """لیست آگهی‌های در انتظار تأیید"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return
+
+    per_page = 5
+    with db_conn() as db:
+        total = db.execute("SELECT COUNT(*) as c FROM ads WHERE status='pending'").fetchone()["c"]
+        ads = db.execute(
+            "SELECT a.*, u.name as user_name, u.phone as user_phone "
+            "FROM ads a JOIN users u ON a.user_id=u.id "
+            "WHERE a.status='pending' ORDER BY a.id DESC LIMIT ? OFFSET ?",
+            (per_page, page * per_page),
+        ).fetchall()
+
+    if not ads:
+        await target.reply_text("هیچ آگهی در انتظار تأییدی وجود ندارد.")
+        return
+
+    for ad in ads:
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"👤 {ad['user_name'] or 'بی‌نام'} (ID: {ad['user_id']})\n"
+            f"📂 {ad['category']} → {ad['subcategory']}\n"
+            f"📝 {ad['title']}\n"
+            f"📍 {ad['city']}\n"
+            f"💰 {ad['price']}\n"
+            f"📞 {ad['contact_phone'] or '—'}\n"
+            f"✈️ {ad['contact_telegram'] or '—'}\n"
+            f"🗓 {ad['created_at']}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("✅ تأیید", callback_data=f"admin_approve_ad:{ad['id']}"),
+             InlineKeyboardButton("❌ رد", callback_data=f"admin_reject_ad:{ad['id']}")],
+            [InlineKeyboardButton("🗑 حذف کامل", callback_data=f"admin_delete_ad:{ad['id']}")],
+        ])
+        await target.reply_text(text, reply_markup=kb)
+
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_ads:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_ads:{page + 1}"))
+    if nav:
+        await target.reply_text("ناوبری:", reply_markup=InlineKeyboardMarkup([nav]))
+
+
+async def admin_list_jobs(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
+    """لیست آگهی‌های استخدام در انتظار تأیید"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return
+
+    per_page = 5
+    with db_conn() as db:
+        total = db.execute("SELECT COUNT(*) as c FROM jobs WHERE status='pending'").fetchone()["c"]
+        jobs = db.execute(
+            "SELECT j.*, u.name as employer_name "
+            "FROM jobs j JOIN users u ON j.employer_id=u.id "
+            "WHERE j.status='pending' ORDER BY j.id DESC LIMIT ? OFFSET ?",
+            (per_page, page * per_page),
+        ).fetchall()
+
+    if not jobs:
+        await target.reply_text("هیچ آگهی استخدامی در انتظار تأییدی وجود ندارد.")
+        return
+
+    for job in jobs:
+        text = (
+            f"💼 آگهی استخدام #{job['id']}\n"
+            f"👤 کارفرما: {job['employer_name'] or 'بی‌نام'} (ID: {job['employer_id']})\n"
+            f"📝 {job['title']}\n"
+            f"🧰 تخصص: {job['specialty']}\n"
+            f"📍 {job['city']}\n"
+            f"👥 تعداد: {job['headcount']}\n"
+            f"💰 {job['wage']}\n"
+            f"📞 {job['contact_phone'] or '—'}\n"
+            f"✈️ {job['contact_telegram'] or '—'}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("✅ تأیید", callback_data=f"admin_approve_job:{job['id']}"),
+             InlineKeyboardButton("❌ رد", callback_data=f"admin_reject_job:{job['id']}")],
+            [InlineKeyboardButton("🗑 حذف کامل", callback_data=f"admin_delete_job:{job['id']}")],
+        ])
+        await target.reply_text(text, reply_markup=kb)
+
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_jobs:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_jobs:{page + 1}"))
+    if nav:
+        await target.reply_text("ناوبری:", reply_markup=InlineKeyboardMarkup([nav]))
+
+
+async def admin_list_catalog(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
+    """لیست درخواست‌های افزودن به کاتالوگ"""
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return
+
+    per_page = 10
+    with db_conn() as db:
+        total = db.execute("SELECT COUNT(*) as c FROM catalog_requests WHERE status='pending'").fetchone()["c"]
+        reqs = db.execute(
+            "SELECT * FROM catalog_requests WHERE status='pending' "
+            "ORDER BY id DESC LIMIT ? OFFSET ?",
+            (per_page, page * per_page),
+        ).fetchall()
+
+    if not reqs:
+        await target.reply_text("هیچ درخواستی در انتظار تأیید نیست.")
+        return
+
+    for r in reqs:
+        kind_fa = "شهر" if r["kind"] == "city" else "تخصص"
+        text = (
+            f"📥 درخواست #{r['id']}\n"
+            f"نوع: {kind_fa}\n"
+            f"مقدار: {r['value']}\n"
+            f"کاربر: {r['user_id']}\n"
+            f"دسته: {r['category'] or '—'}\n"
+            f"کشور: {r['country'] or '—'}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{r['id']}"),
+             InlineKeyboardButton("❌ رد", callback_data=f"admin_reject_catalog:{r['id']}")],
+        ])
+        await target.reply_text(text, reply_markup=kb)
+
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_catalog:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_catalog:{page + 1}"))
+    if nav:
+        await target.reply_text("ناوبری:", reply_markup=InlineKeyboardMarkup([nav]))
+
+async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id != ADMIN_ID:
+        await update.message.reply_text("⛔ دسترسی ندارید.")
+        return
+    await admin_panel(update, context)
 
 
 def main():
