@@ -4116,13 +4116,18 @@ async def user_edit_ad_start(update: Update, context: ContextTypes.DEFAULT_TYPE,
         f"📍 شهر فعلی: {ad['city']}\n\n"
         f"کدام بخش را می‌خواهید ویرایش کنید؟"
     )
+    
+    # ⬇️⬇️⬇️ این بخش تغییر کرده است ⬇️⬇️⬇️
     kb = InlineKeyboardMarkup([
         [InlineKeyboardButton("📝 عنوان", callback_data=f"user_edit_ad_field:title:{ad_id}"),
          InlineKeyboardButton("📄 توضیحات", callback_data=f"user_edit_ad_field:desc:{ad_id}")],
         [InlineKeyboardButton("💰 قیمت", callback_data=f"user_edit_ad_field:price:{ad_id}"),
          InlineKeyboardButton("📍 شهر", callback_data=f"user_edit_ad_field:city:{ad_id}")],
-        [InlineKeyboardButton("🔙 بازگشت به لیست آگهی‌ها", callback_data="user_ads_menu")],
+        [InlineKeyboardButton("✏️ ویرایش پروفایل", callback_data="profile_edit"),
+         InlineKeyboardButton("🏠 منوی اصلی", callback_data="main_menu")],
     ])
+    # ⬆️⬆️⬆️ پایان بخش تغییر یافته ⬆️⬆️⬆️
+
     await q.message.reply_text(text, reply_markup=kb)        
 
 def main():
