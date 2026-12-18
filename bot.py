@@ -3379,13 +3379,13 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
 
     buttons = []
     for u in users_list:
-        # استفاده از fa() برای اصلاح جهت متن (فارسی و انگلیسی در کنار هم)
         raw_label = f"{u['id']} - {u['name']} ({u['country']}، {u['city']}) - {u['spec']}"
-        label = fa(raw_label)
-        if len(label) > 60:
-            label = label[:57] + "..."
+        if len(raw_label) > 60:
+            raw_label = raw_label[:57] + "..."
+        # حذف fa() و استفاده از کاراکتر کنترل راست‌به‌چپ
+        label = "\u202B" + raw_label
         buttons.append([InlineKeyboardButton(label, callback_data=f"admin_view_user:{u['id']}")])
-
+        
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("قبلی", callback_data=f"admin_users:{page - 1}"))
