@@ -1184,8 +1184,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 db.execute("UPDATE ads SET title=? WHERE id=? AND user_id=?", (text[:100], ad_id, uid))
         context.user_data.pop("flow", None)
         context.user_data.pop("edit_ad_id", None)
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به آگهی‌های من", callback_data="user_ads_menu")]])
-        await update.message.reply_text("✅ عنوان آگهی به‌روزرسانی شد.", reply_markup=kb)
+        await update.message.reply_text("✅ عنوان آگهی به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
         return
 
     if flow == "user_edit_ad_desc":
@@ -1195,8 +1194,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 db.execute("UPDATE ads SET description=? WHERE id=? AND user_id=?", (text[:2000], ad_id, uid))
         context.user_data.pop("flow", None)
         context.user_data.pop("edit_ad_id", None)
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به آگهی‌های من", callback_data="user_ads_menu")]])
-        await update.message.reply_text("✅ توضیحات آگهی به‌روزرسانی شد.", reply_markup=kb)
+        await update.message.reply_text("✅ توضیحات آگهی به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
         return
 
     if flow == "user_edit_ad_price":
@@ -1206,8 +1204,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 db.execute("UPDATE ads SET price=? WHERE id=? AND user_id=?", (text[:50], ad_id, uid))
         context.user_data.pop("flow", None)
         context.user_data.pop("edit_ad_id", None)
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به آگهی‌های من", callback_data="user_ads_menu")]])
-        await update.message.reply_text("✅ قیمت آگهی به‌روزرسانی شد.", reply_markup=kb)
+        await update.message.reply_text("✅ قیمت آگهی به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
         return
 
     if flow == "user_edit_ad_city":
@@ -1217,8 +1214,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 db.execute("UPDATE ads SET city=? WHERE id=? AND user_id=?", (text[:80], ad_id, uid))
         context.user_data.pop("flow", None)
         context.user_data.pop("edit_ad_id", None)
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به آگهی‌های من", callback_data="user_ads_menu")]])
-        await update.message.reply_text("✅ شهر آگهی به‌روزرسانی شد.", reply_markup=kb)
+        await update.message.reply_text("✅ شهر آگهی به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
         return
 
     # ==========================================
