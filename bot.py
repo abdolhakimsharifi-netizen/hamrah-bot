@@ -1716,6 +1716,59 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await admin_jobs_by_range(update, context, "all", 0)
         return    
 
+        # ---------- مدیریت کل آگهی‌های دیوار ----------
+    if data == "admin_all_ads_menu":
+        await admin_all_ads_menu(update, context)
+        return
+
+    if data.startswith("admin_ads_range:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        _, kind, page = data.split(":")
+        await admin_ads_by_range(update, context, kind, int(page))
+        return
+
+    if data.startswith("admin_ads_months:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        page = int(data.split(":")[1])
+        await admin_ads_months(update, context, page)
+        return
+
+    if data.startswith("admin_ads_month:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        _, ym, page = data.split(":")
+        await admin_ads_month_days(update, context, ym, int(page))
+        return
+
+    if data.startswith("admin_ads_day:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        _, date_str, page = data.split(":")
+        await admin_ads_day(update, context, date_str, int(page))
+        return
+
+    if data == "admin_ads_search":
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        await admin_ads_search_start(update, context)
+        return
+
+    if data.startswith("admin_view_ad:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        ad_id = int(data.split(":")[1])
+        await admin_view_ad(update, context, ad_id)
+        return
+
+    if data == "admin_ads_all":
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        await admin_ads_by_range(update, context, "all", 0)
+        return
+
+
     if data.startswith("admin_reject_catalog:"):
         req_id = int(data.split(":")[1])
         with db_conn() as db:
@@ -3705,6 +3758,298 @@ async def admin_view_job(update: Update, context: ContextTypes.DEFAULT_TYPE, job
     ])
     await target.reply_text(text, reply_markup=kb)
 
+# ============================================================
+# توابع مدیریت آگهی‌های دیوار (منتشرشده)
+# ============================================================
+
+def _date_range(kind: str):
+    now = datetime.now()
+    if kind == "today":
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
+    elif kind == "yesterday":
+        start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
+    elif kind == "week":
+        start = (now - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = now + timedelta(days=1)
+    elif kind == "month":
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        end = now + timedelta(days=1)
+    elif kind == "all":
+        return "1970-01-01 00:00:00", "2100-01-01 00:00:00"
+    else:
+        return None, None
+    return start.strftime("%Y-%m-%d %H:%M:%S"), end.strftime("%Y-%m-%d %H:%M:%S")
+
+
+async def admin_all_ads_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        total = db.execute("SELECT COUNT(*) as c FROM ads WHERE status='approved'").fetchone()["c"]
+
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("📅 امروز", callback_data="admin_ads_range:today:0"),
+         InlineKeyboardButton("📆 دیروز", callback_data="admin_ads_range:yesterday:0")],
+        [InlineKeyboardButton("🗓 این هفته", callback_data="admin_ads_range:week:0"),
+         InlineKeyboardButton("📊 این ماه", callback_data="admin_ads_range:month:0")],
+        [InlineKeyboardButton("🔍 جستجو در آگهی‌ها", callback_data="admin_ads_search")],
+        [InlineKeyboardButton("📅 انتخاب ماه و روز", callback_data="admin_ads_months:0")],
+        [InlineKeyboardButton(f"📋 همه آگهی‌ها ({total})", callback_data="admin_ads_all:0")],
+        [InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel")],
+    ])
+    await target.reply_text(
+        f"📚 کل آگهی‌های منتشرشده ({total} آگهی)\n\nبازه زمانی را انتخاب کنید:",
+        reply_markup=keyboard,
+    )
+
+
+async def admin_ads_by_range(update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str, page: int = 0):
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    start, end = _date_range(kind)
+    if not start:
+        return await target.reply_text("بازه نامعتبر است.")
+
+    per_page = 5
+    with db_conn() as db:
+        total = db.execute(
+            "SELECT COUNT(*) as c FROM ads WHERE status='approved' AND created_at >= ? AND created_at < ?",
+            (start, end),
+        ).fetchone()["c"]
+        ads = db.execute(
+            "SELECT a.*, u.name as user_name FROM ads a JOIN users u ON a.user_id=u.id "
+            "WHERE a.status='approved' AND a.created_at >= ? AND a.created_at < ? "
+            "ORDER BY a.id DESC LIMIT ? OFFSET ?",
+            (start, end, per_page, page * per_page),
+        ).fetchall()
+
+    labels = {"today": "امروز", "yesterday": "دیروز", "week": "این هفته", "month": "این ماه", "all": "همه"}
+    if not ads:
+        await target.reply_text(f"📭 هیچ آگهی‌ای در «{labels.get(kind, kind)}» یافت نشد.")
+        return
+
+    for ad in ads:
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"👤 {ad['user_name'] or 'بی‌نام'} (ID: {ad['user_id']})\n"
+            f"📂 {ad['category']} → {ad['subcategory']}\n"
+            f"📝 {ad['title']}\n"
+            f"📍 {ad['city']} | 💰 {ad['price']}\n"
+            f"🗓 {ad['created_at']}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_ad:{ad['id']}"),
+             InlineKeyboardButton("🗑 حذف", callback_data=f"admin_delete_ad:{ad['id']}")],
+        ])
+        await target.reply_text(text, reply_markup=kb)
+
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_ads_range:{kind}:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_ads_range:{kind}:{page + 1}"))
+    if nav:
+        await target.reply_text(
+            f"صفحه {page + 1} از {(total - 1) // per_page + 1}",
+            reply_markup=InlineKeyboardMarkup([nav]),
+        )
+
+
+async def admin_ads_months(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        months = db.execute(
+            "SELECT substr(created_at,1,7) as ym, COUNT(*) as c FROM ads "
+            "WHERE status='approved' GROUP BY ym ORDER BY ym DESC LIMIT 20"
+        ).fetchall()
+
+    if not months:
+        return await target.reply_text("هیچ آگهی منتشرشده‌ای وجود ندارد.")
+
+    buttons = []
+    for m in months:
+        ym = m["ym"]
+        buttons.append([InlineKeyboardButton(
+            f"📅 {ym} ({m['c']} آگهی)", callback_data=f"admin_ads_month:{ym}:0"
+        )])
+    buttons.append([InlineKeyboardButton("🔙 بازگشت", callback_data="admin_all_ads_menu")])
+    await target.reply_text("ماه مورد نظر را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(buttons))
+
+
+async def admin_ads_month_days(update: Update, context: ContextTypes.DEFAULT_TYPE, ym: str, page: int = 0):
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        days = db.execute(
+            "SELECT substr(created_at,1,10) as d, COUNT(*) as c FROM ads "
+            "WHERE status='approved' AND substr(created_at,1,7)=? "
+            "GROUP BY d ORDER BY d DESC",
+            (ym,),
+        ).fetchall()
+
+    if not days:
+        return await target.reply_text(f"در ماه {ym} آگهی‌ای یافت نشد.")
+
+    buttons = []
+    for d in days:
+        date_str = d["d"]
+        buttons.append([InlineKeyboardButton(
+            f"📆 {date_str} ({d['c']} آگهی)", callback_data=f"admin_ads_day:{date_str}:0"
+        )])
+    buttons.append([InlineKeyboardButton("🔙 بازگشت به ماه‌ها", callback_data="admin_ads_months:0")])
+    await target.reply_text(f"روزهای ماه {ym}:", reply_markup=InlineKeyboardMarkup(buttons))
+
+
+async def admin_ads_day(update: Update, context: ContextTypes.DEFAULT_TYPE, date_str: str, page: int = 0):
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    per_page = 5
+    start = f"{date_str} 00:00:00"
+    end = f"{date_str} 23:59:59"
+    with db_conn() as db:
+        total = db.execute(
+            "SELECT COUNT(*) as c FROM ads WHERE status='approved' AND created_at BETWEEN ? AND ?",
+            (start, end),
+        ).fetchone()["c"]
+        ads = db.execute(
+            "SELECT a.*, u.name as user_name FROM ads a JOIN users u ON a.user_id=u.id "
+            "WHERE a.status='approved' AND a.created_at BETWEEN ? AND ? "
+            "ORDER BY a.id DESC LIMIT ? OFFSET ?",
+            (start, end, per_page, page * per_page),
+        ).fetchall()
+
+    for ad in ads:
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"👤 {ad['user_name'] or 'بی‌نام'}\n"
+            f"📝 {ad['title']}\n"
+            f"📍 {ad['city']} | 💰 {ad['price']}\n"
+            f"🗓 {ad['created_at']}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_ad:{ad['id']}"),
+             InlineKeyboardButton("🗑 حذف", callback_data=f"admin_delete_ad:{ad['id']}")],
+        ])
+        await target.reply_text(text, reply_markup=kb)
+
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"admin_ads_day:{date_str}:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"admin_ads_day:{date_str}:{page + 1}"))
+    nav.append(InlineKeyboardButton("🔙 بازگشت به روزها", callback_data=f"admin_ads_month:{date_str[:7]}:0"))
+    await target.reply_text("ناوبری:", reply_markup=InlineKeyboardMarkup([nav]))
+
+
+async def admin_ads_search_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    context.user_data["admin_search_mode"] = True
+    await target.reply_text("🔍 عبارت جستجو را بنویسید (عنوان، شهر، یا تخصص):")
+
+
+async def admin_view_ad(update: Update, context: ContextTypes.DEFAULT_TYPE, ad_id: int):
+    q = update.callback_query
+    if q:
+        await q.answer()
+        target = q.message
+    else:
+        target = update.message
+
+    if update.effective_user.id != ADMIN_ID:
+        return await target.reply_text("⛔ دسترسی ندارید.")
+
+    with db_conn() as db:
+        ad = db.execute(
+            "SELECT a.*, u.name as user_name, u.phone as user_phone, u.telegram_username "
+            "FROM ads a JOIN users u ON a.user_id=u.id WHERE a.id=?",
+            (ad_id,),
+        ).fetchone()
+        photos = db.execute("SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)).fetchall()
+
+    if not ad:
+        return await target.reply_text("آگهی پیدا نشد.")
+
+    text = (
+        f"📢 آگهی #{ad['id']}\n\n"
+        f"👤 کاربر: {ad['user_name'] or 'بی‌نام'} (ID: {ad['user_id']})\n"
+        f"📞 {ad['user_phone'] or '—'} | ✈️ {ad['user_telegram'] or '—'}\n\n"
+        f"📂 {ad['category']} → {ad['subcategory']}\n"
+        f"📝 عنوان: {ad['title']}\n"
+        f"📄 توضیحات: {ad['description']}\n"
+        f"💰 قیمت: {ad['price']}\n"
+        f"📍 شهر: {ad['city']}\n"
+        f"📞 تماس آگهی: {ad['contact_phone'] or '—'}\n"
+        f"✈️ تلگرام آگهی: {ad['contact_telegram'] or '—'}\n"
+        f"🗓 تاریخ: {ad['created_at']}\n"
+        f"وضعیت: {ad['status']}"
+    )
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🗑 حذف کامل", callback_data=f"admin_delete_ad:{ad_id}")],
+        [InlineKeyboardButton("🔙 بازگشت", callback_data="admin_all_ads_menu")],
+    ])
+
+    if photos:
+        from telegram import InputMediaPhoto
+        if len(photos) == 1:
+            await target.reply_photo(photo=photos[0]["file_id"], caption=text, reply_markup=kb)
+        else:
+            media = [InputMediaPhoto(media=p["file_id"]) for p in photos]
+            await target.reply_media_group(media=media)
+            await target.reply_text(text, reply_markup=kb)
+    else:
+        await target.reply_text(text, reply_markup=kb)
 
 def main():
     init_db()
