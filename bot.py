@@ -4441,10 +4441,10 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
         ).fetchall()
 
     if not ads:
-        await message.reply_text(f"📭 هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
+        await message.reply_text(f"هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
         return
 
-    header = f"📚 آگهی‌های «{city}» (صفحه {page + 1} از {(total - 1) // per_page + 1})"
+    header = f"آگهی‌های «{city}» - صفحه {page + 1} از {(total - 1) // per_page + 1}"
     buttons = []
     for i, ad in enumerate(ads, start=page * per_page + 1):
         title = (ad['title'] or 'بدون عنوان')[:25]
@@ -4454,10 +4454,10 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
             desc = desc[:27] + '...'
         date_fa = _to_jalali(ad['created_at'])
 
-        # ساخت دکمه در ۲ خط
+        # بدون ایموجی، با جداکننده | در دو خط
         label = (
-            f"{i}. {title} | 💰 {price}\n"
-            f"📝 {desc or 'بدون توضیح'} | 📅 {date_fa}"
+            f"{i}. {title} | {price}\n"
+            f"{desc or 'بدون توضیح'} | {date_fa}"
         )
         buttons.append([InlineKeyboardButton(
             label,
@@ -4466,28 +4466,26 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
 
     nav = []
     if page > 0:
-        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"ad_search_all_page:{city}:{page - 1}"))
+        nav.append(InlineKeyboardButton("قبلی", callback_data=f"ad_search_all_page:{city}:{page - 1}"))
     if (page + 1) * per_page < total:
-        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"ad_search_all_page:{city}:{page + 1}"))
+        nav.append(InlineKeyboardButton("بعدی", callback_data=f"ad_search_all_page:{city}:{page + 1}"))
     if nav:
         buttons.append(nav)
 
-    buttons.append([InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="main_menu")])
+    buttons.append([InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")])
 
     await message.reply_text(header, reply_markup=InlineKeyboardMarkup(buttons))
 
 def _to_jalali(dt_str: str) -> str:
-    """تبدیل تاریخ میلادی (YYYY-MM-DD HH:MM:SS) به شمسی"""
+    """تبدیل تاریخ میلادی (YYYY-MM-DD HH:MM:SS) به شمسی - الگوریتم استاندارد"""
     if not dt_str:
         return "—"
     try:
-        # جدا کردن تاریخ و ساعت
         parts = dt_str.strip().split(" ")
-        date_part = parts[0]
+        y, m, d = map(int, parts[0].split("-"))
         time_part = parts[1][:5] if len(parts) > 1 else ""
-        y, m, d = map(int, date_part.split("-"))
 
-        # الگوریتم استاندارد تبدیل میلادی به شمسی
+        # الگوریتم استاندارد (بر اساس jdf.scr.ir)
         g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
         gy = y - 1600
         gm = m - 1
@@ -4520,7 +4518,7 @@ def _to_jalali(dt_str: str) -> str:
 
         return f"{jy}/{jm:02d}/{jd:02d} {time_part}".strip()
     except Exception:
-        return dt_str    
+        return dt_str  
 
 def main():
     init_db()
