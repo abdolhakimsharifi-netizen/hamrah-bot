@@ -965,7 +965,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     ]])
                     await context.bot.send_message(
                         chat_id=row["platform_uid"],
-                        text=f" پیام از طرف مدیریت :\n\n{text}\n",
+                        text=f"🛡 پیام از طرف مدیریت ربات:\n\n{text}\n\n✍️ برای پاسخ، روی دکمه زیر بزنید.",
                         reply_markup=kb,
                     )
                     await update.message.reply_text("✅ پیام برای کاربر ارسال شد.")
@@ -974,26 +974,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             else:
                 await update.message.reply_text("❌ کاربر تلگرامی پیدا نشد.")
         return
-
-    if flow == "ad_search_city":
-        query = text.strip()
-        matches = catalog_matches("cities", "ایران", "", query) + catalog_matches("cities", "افغانستان", "", query)
-        seen = set()
-        matches = [m for m in matches if not (m in seen or seen.add(m))]
-        if query not in matches:
-            matches.insert(0, query)
-        context.user_data["last_choices"] = matches
-        context.user_data["ad_search_city_query"] = query
-        context.user_data["flow"] = "ad_search_city_confirm"
-        keyboard = [[InlineKeyboardButton(query, callback_data="ad_search_city_manual")]]
-        for i, city in enumerate(matches[:8]):
-            if city != query:
-                keyboard.append([InlineKeyboardButton(city, callback_data=f"pick:adsearchcity:{i}")])
-        await update.message.reply_text(
-            "شهر مورد نظر را انتخاب کنید یا تایپ کنید:",
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
-        return   
 
     # ---------- پاسخ کاربر به ادمین ----------
     if context.user_data.get("reply_to_admin"):
@@ -1004,13 +984,9 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 (uid, "to_admin", text),
             )
         try:
-            kb = InlineKeyboardMarkup([[
-                InlineKeyboardButton(f"👤 مشاهده پروفایل کاربر #{uid}", callback_data=f"admin_view_user:{uid}")
-            ]])
             await context.bot.send_message(
                 chat_id=ADMIN_ID,
                 text=f"📩 پاسخ کاربر #{uid}:\n\n{text}",
-                reply_markup=kb,
             )
             await update.message.reply_text("✅ پیام شما برای مدیریت ارسال شد.")
         except Exception as e:
@@ -1037,7 +1013,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📝 {job['title']}\n"
                 f"🧰 {job['specialty']}\n"
                 f"📍 {job['city']} | 💰 {job['wage']}\n"
-                f"🗓 {_to_jalali(job['created_at'])}"
+                f"🗓 {job['created_at']}"
             )
             kb = InlineKeyboardMarkup([
                 [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
@@ -1054,35 +1030,17 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ==========================================
     if flow == "ad_search_query":
         query = text[:80]
-        city = context.user_data.get("ad_search_city", "")
-        with db_conn() as db:
-            ads = db.execute(
-                "SELECT * FROM ads WHERE status='approved' AND city=? "
-                "AND (title LIKE ? OR description LIKE ? OR category LIKE ? OR subcategory LIKE ?) "
-                "ORDER BY created_at DESC LIMIT 20",
-                (city, f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
-            ).fetchall()
-        if not ads:
+        matches = catalog_matches("specialties", "", "", query)
+        if query not in matches:
+            matches.insert(0, query)
+        context.user_data["last_choices"] = matches
+        if matches:
             await update.message.reply_text(
-                f"هیچ آگهی‌ای با «{query}» در «{city}» پیدا نشد.\n"
-                "عبارت دیگری بنویسید یا از منوی اصلی استفاده کنید."
+                "از موارد زیر انتخاب کنید یا متن مورد نظر را بنویسید:",
+                reply_markup=choices_keyboard("adsearchspec", matches),
             )
-            return
-        await update.message.reply_text(f"🔎 {len(ads)} آگهی با «{query}» در «{city}» پیدا شد:")
-        for ad in ads:
-            text_msg = (
-                f"📢 آگهی #{ad['id']}\n"
-                f"📝 {ad['title']}\n"
-                f"📂 {ad['category']} → {ad['subcategory']}\n"
-                f"💰 {ad['price']}\n"
-                f"📍 {ad['city']}\n"
-                f"🗓 {_to_jalali(ad['created_at'])}"
-            )
-            kb = InlineKeyboardMarkup([
-                [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
-            ])
-            await update.message.reply_text(text_msg, reply_markup=kb)
-        context.user_data["flow"] = None
+        else:
+            await update.message.reply_text("موردی با این نام پیدا نشد. لطفاً عبارت دیگری بنویسید:")
         return
 
     # ==========================================
@@ -1711,24 +1669,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text("✍️ پیام خود را بنویسید تا برای مدیریت ارسال شود:")
         return   
 
-    if data == "ad_search_by_name":
-        context.user_data["flow"] = "ad_search_query"
-        await q.message.reply_text("🔍 نام کالا، خدمات یا تخصص مورد نظر را بنویسید:")
-        return
-
-    if data.startswith("ad_search_all:"):
-        city = data.split(":", 1)[1]
-        context.user_data["flow"] = None
-        await search_all_ads_by_city(q.message, city, 0)
-        return    
-
-    if data.startswith("ad_search_all_page:"):
-        parts = data.split(":")
-        city = parts[1]
-        page = int(parts[2])
-        await search_all_ads_by_city(q.message, city, page)
-        return    
-
         # ---------- پنل ادمین ----------
     if data == "admin_panel":
         await admin_panel(update, context)
@@ -1994,36 +1934,21 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("view_ad_photos:"):
         ad_id = int(data.split(":")[1])
         with db_conn() as db:
-            ad = db.execute(
-                "SELECT a.*, u.name as user_name FROM ads a LEFT JOIN users u ON a.user_id=u.id WHERE a.id=?",
-                (ad_id,)
-            ).fetchone()
             photos = db.execute("SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)).fetchall()
-
-        if not ad:
-            return await q.message.reply_text("آگهی پیدا نشد.")
-
-        date_fa = _to_jalali(ad['created_at'])
-        text = (
-            f"📢 آگهی #{ad['id']}\n"
-            f"📝 عنوان: {ad['title']}\n"
-            f"📄 توضیحات: {ad['description']}\n"
-            f"📂 دسته: {ad['category']} → {ad['subcategory']}\n"
-            f"💰 قیمت: {ad['price']}\n"
-            f"📍 شهر: {ad['city']}\n"
-            f"📞 تماس: {ad['contact_phone'] or '—'}\n"
-            f"✈️ تلگرام: {ad['contact_telegram'] or '—'}\n"
-            f"📅 تاریخ ثبت: {date_fa}"
-        )
-
+            
         photo_ids = [p["file_id"] for p in photos]
+        
         if not photo_ids:
-            await q.message.reply_text(text + "\n\n📷 این آگهی عکسی ندارد.")
-        elif len(photo_ids) == 1:
-            await q.message.reply_photo(photo=photo_ids[0], caption=text)
+            return await q.message.reply_text("این آگهی عکسی ندارد.")
+            
+        await q.message.reply_text("📸 در حال نمایش عکس‌های آگهی...")
+        
+        # ارسال همه عکس‌ها به صورت یک آلبوم. کاربر می‌تواند روی آن‌ها کلیک کند تا بزرگ شود.
+        if len(photo_ids) == 1:
+            await q.message.reply_photo(photo=photo_ids[0])
         else:
             from telegram import InputMediaPhoto
-            media_group = [InputMediaPhoto(media=p, caption=text if i == 0 else "") for i, p in enumerate(photo_ids)]
+            media_group = [InputMediaPhoto(media=p) for p in photo_ids]
             await q.message.reply_media_group(media=media_group)
         return
 
@@ -2886,32 +2811,13 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # ---------- جستجوی آگهی ----------
     if data == "search_ads":
-        context.user_data["ad_search_city"] = None
-        context.user_data["flow"] = "ad_search_city"
+        context.user_data.clear()
+        context.user_data["flow"] = "ad_search_query"
         await q.message.reply_text(
-            " ابتدا نام شهر مورد نظر را بنویسید:"
+            "🔎 لطفاً نام کالا، خدمات یا تخصص مورد نظر خود را برای جستجو بنویسید:\n"
+            "(مثلاً: موبایل، تعمیر کولر، خودرو)"
         )
         return
-
-    if data == "ad_search_city_manual":
-        city = context.user_data.get("ad_search_city_query", "").strip()
-        if not city:
-            return await q.message.reply_text("❌ شهر مشخص نشد.")
-        context.user_data["ad_search_city"] = city
-        context.user_data["flow"] = None
-        await show_ad_search_options(q.message, city)
-        return
-
-    if data.startswith("pick:adsearchcity:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        city = values[idx]
-        context.user_data["ad_search_city"] = city
-        context.user_data["flow"] = None
-        await show_ad_search_options(q.message, city)
-        return   
 
     if data.startswith("pick:adsearchspec:"):
         idx = int(data.split(":")[2])
@@ -3561,7 +3467,7 @@ async def admin_list_ads(update: Update, context: ContextTypes.DEFAULT_TYPE, pag
             f"💰 {ad['price']}\n"
             f"📞 {ad['contact_phone'] or '—'}\n"
             f"✈️ {ad['contact_telegram'] or '—'}\n"
-            f"🗓 {_to_jalali(ad['created_at'])}"
+            f"🗓 {ad['created_at']}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("✅ تأیید", callback_data=f"admin_approve_ad:{ad['id']}"),
@@ -3785,7 +3691,7 @@ async def admin_jobs_by_range(update: Update, context: ContextTypes.DEFAULT_TYPE
             f"🧰 تخصص: {job['specialty']}\n"
             f"📍 {job['city']} | 👥 {job['headcount']} نفر\n"
             f"💰 {job['wage']}\n"
-            f"🗓 {_to_jalali(job['created_at'])}"
+            f"🗓 {job['created_at']}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
@@ -3904,7 +3810,7 @@ async def admin_jobs_day(update: Update, context: ContextTypes.DEFAULT_TYPE, dat
             f"🧰 تخصص: {job['specialty']}\n"
             f"📍 {job['city']} | 👥 {job['headcount']} نفر\n"
             f"💰 {job['wage']}\n"
-            f"🗓 {_to_jalali(job['created_at'])}"
+            f"🗓 {job['created_at']}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
@@ -4078,7 +3984,7 @@ async def admin_ads_by_range(update: Update, context: ContextTypes.DEFAULT_TYPE,
             f"📂 {ad['category']} → {ad['subcategory']}\n"
             f"📝 {ad['title']}\n"
             f"📍 {ad['city']} | 💰 {ad['price']}\n"
-            f"🗓 {_to_jalali(ad['created_at'])}"
+            f"🗓 {ad['created_at']}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_ad:{ad['id']}"),
@@ -4192,7 +4098,7 @@ async def admin_ads_day(update: Update, context: ContextTypes.DEFAULT_TYPE, date
             f"👤 {ad['user_name'] or 'بی‌نام'}\n"
             f"📝 {ad['title']}\n"
             f"📍 {ad['city']} | 💰 {ad['price']}\n"
-            f"🗓 {_to_jalali(ad['created_at'])}"
+            f"🗓 {ad['created_at']}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_ad:{ad['id']}"),
@@ -4257,7 +4163,7 @@ async def admin_view_ad(update: Update, context: ContextTypes.DEFAULT_TYPE, ad_i
         f"📍 شهر: {ad['city']}\n"
         f"📞 تماس آگهی: {ad['contact_phone'] or '—'}\n"
         f"✈️ تلگرام آگهی: {ad['contact_telegram'] or '—'}\n"
-        f"🗓 تاریخ: {_to_jalali(ad['created_at'])}"
+        f"🗓 تاریخ: {ad['created_at']}\n"
         f"وضعیت: {ad['status']}"
     )
     kb = InlineKeyboardMarkup([
@@ -4303,7 +4209,7 @@ async def user_ads_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"عنوان: {ad['title']}\n"
             f"📍 {ad['city']}\n"
             f"وضعیت: {status_fa}\n"
-            f"🗓 {_to_jalali(ad['created_at'])}"
+            f"🗓 {ad['created_at']}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("✏️ اصلاح", callback_data=f"user_edit_ad:{ad['id']}"),
@@ -4386,7 +4292,7 @@ async def admin_view_user(update: Update, context: ContextTypes.DEFAULT_TYPE, us
         f"✈️ آیدی تلگرام: {user['telegram_username'] or '—'} (نمایش عمومی: {'بله' if user['telegram_public'] else 'خیر'})\n"
         f"📄 توضیحات/رزومه: {user['resume'] or '—'}\n"
         f"🖼 تعداد نمونه‌کار: {portfolio_count}\n"
-        f"🗓 تاریخ عضویت: {_to_jalali(user['created_at'])}"
+        f"🗓 تاریخ عضویت: {user['created_at']}"
     )
 
     kb = InlineKeyboardMarkup([
@@ -4416,104 +4322,6 @@ async def admin_message_user_start(update: Update, context: ContextTypes.DEFAULT
         f"(این پیام از طرف «🛡 مدیریت ربات» برای کاربر ارسال می‌شود و هویت شما مخفی می‌ماند.)"
     )    
 
-async def show_ad_search_options(message, city: str):
-    kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔍 نام کالا، خدمات یا تخصص را بنویس", callback_data="ad_search_by_name")],
-        [InlineKeyboardButton("📚 همه آگهی‌های این شهر (جدید به قدیم)", callback_data=f"ad_search_all:{city}")],
-        [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="main_menu")],
-    ])
-    await message.reply_text(
-        f"📍 شهر: {city}\n\nیکی از گزینه‌های زیر را انتخاب کنید:",
-        reply_markup=kb,
-    )
-
-async def search_all_ads_by_city(message, city: str, page: int = 0):
-    per_page = 10
-    with db_conn() as db:
-        total = db.execute(
-            "SELECT COUNT(*) as c FROM ads WHERE status='approved' AND city=?",
-            (city,),
-        ).fetchone()["c"]
-        ads = db.execute(
-            "SELECT * FROM ads WHERE status='approved' AND city=? "
-            "ORDER BY created_at DESC LIMIT ? OFFSET ?",
-            (city, per_page, page * per_page),
-        ).fetchall()
-
-    if not ads:
-        await message.reply_text(f"هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
-        return
-
-    header = f"آگهی‌های «{city}» - صفحه {page + 1} از {(total - 1) // per_page + 1}"
-    buttons = []
-    for i, ad in enumerate(ads, start=page * per_page + 1):
-        title = (ad['title'] or 'بدون عنوان')[:25]
-        price = ad['price'] or 'توافقی'
-        desc = (ad['description'] or '').replace('\n', ' ').strip()
-        if len(desc) > 30:
-            desc = desc[:27] + '...'
-        date_fa = _to_jalali(ad['created_at'])
-
-        # خط اول: شماره | عنوان | قیمت
-        # خط دوم: توضیحات | تاریخ
-        label = (
-            f"{i}. {title} | {price}\n"
-            f"{desc or 'بدون توضیح'} | {date_fa}"
-        )
-        buttons.append([InlineKeyboardButton(
-            label,
-            callback_data=f"view_ad_photos:{ad['id']}"
-        )])
-
-    nav = []
-    if page > 0:
-        nav.append(InlineKeyboardButton("قبلی", callback_data=f"ad_search_all_page:{city}:{page - 1}"))
-    if (page + 1) * per_page < total:
-        nav.append(InlineKeyboardButton("بعدی", callback_data=f"ad_search_all_page:{city}:{page + 1}"))
-    if nav:
-        buttons.append(nav)
-
-    buttons.append([InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")])
-
-    await message.reply_text(header, reply_markup=InlineKeyboardMarkup(buttons))
-
-def _to_jalali(dt_str: str) -> str:
-    if not dt_str:
-        return "—"
-    try:
-        from datetime import datetime, timedelta
-        # پاکسازی: فقط بخش تاریخ و ساعت
-        s = dt_str.strip().replace("T", " ")
-        dt = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S")
-        # تبدیل دقیق میلادی به شمسی
-        g_y, g_m, g_d = dt.year, dt.month, dt.day
-        g_days = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
-        gy = g_y - 1600
-        gm = g_m - 1
-        gd = g_d - 1
-        day_no = 365 * gy + (gy + 3) // 4 - (gy + 99) // 100 + (gy + 399) // 400
-        day_no += sum(g_days[:gm]) + gd
-        if gm > 1 and ((g_y % 4 == 0 and g_y % 100 != 0) or (g_y % 400 == 0)):
-            day_no += 1
-        day_no -= 79
-        n53 = day_no // 12053
-        day_no %= 12053
-        jy = 979 + 33 * n53 + 4 * (day_no // 1461)
-        day_no %= 1461
-        if day_no >= 366:
-            jy += (day_no - 1) // 365
-            day_no = (day_no - 1) % 365
-        jm_days = [31, 31, 31, 31, 31, 31, 30, 30, 30, 30, 30, 29]
-        jm = 1
-        for i in range(12):
-            if day_no < jm_days[i]:
-                jm = i + 1
-                break
-            day_no -= jm_days[i]
-        jd = day_no + 1
-        return f"{jy}/{jm:02d}/{jd:02d} {dt.strftime('%H:%M')}"
-    except Exception as e:
-        return dt_str 
 
 def main():
     init_db()
@@ -4537,5 +4345,4 @@ def main():
 
 
 if __name__ == "__main__":
-    print("TEST:", _to_jalali("2026-12-20 15:30:00"))
-    # main()  ← موقتاً کامنت کنید
+    main()
