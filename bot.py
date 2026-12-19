@@ -984,9 +984,13 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 (uid, "to_admin", text),
             )
         try:
+            kb = InlineKeyboardMarkup([[
+                InlineKeyboardButton(f"👤 مشاهده پروفایل کاربر #{uid}", callback_data=f"admin_view_user:{uid}")
+            ]])
             await context.bot.send_message(
                 chat_id=ADMIN_ID,
                 text=f"📩 پاسخ کاربر #{uid}:\n\n{text}",
+                reply_markup=kb,
             )
             await update.message.reply_text("✅ پیام شما برای مدیریت ارسال شد.")
         except Exception as e:
