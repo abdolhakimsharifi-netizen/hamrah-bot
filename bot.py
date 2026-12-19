@@ -985,7 +985,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["last_choices"] = matches
         context.user_data["ad_search_city_query"] = query
         context.user_data["flow"] = "ad_search_city_confirm"
-        keyboard = [[InlineKeyboardButton(f"📍 {query}", callback_data="ad_search_city_manual")]]
+        keyboard = [[InlineKeyboardButton(query, callback_data="ad_search_city_manual")]]
         for i, city in enumerate(matches[:8]):
             if city != query:
                 keyboard.append([InlineKeyboardButton(city, callback_data=f"pick:adsearchcity:{i}")])
@@ -1719,7 +1719,14 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("ad_search_all:"):
         city = data.split(":", 1)[1]
         context.user_data["flow"] = None
-        await search_all_ads_by_city(q.message, city)
+        await search_all_ads_by_city(q.message, city, 0)
+        return    
+
+    if data.startswith("ad_search_all_page:"):
+        parts = data.split(":")
+        city = parts[1]
+        page = int(parts[2])
+        await search_all_ads_by_city(q.message, city, page)
         return    
 
         # ---------- پنل ادمین ----------
@@ -4405,31 +4412,41 @@ async def show_ad_search_options(message, city: str):
         reply_markup=kb,
     )
 
-async def search_all_ads_by_city(message, city: str):
+async def search_all_ads_by_city(message, city: str, page: int = 0):
+    per_page = 10
     with db_conn() as db:
-        ads = db.execute(
-            "SELECT * FROM ads WHERE status='approved' AND city=? ORDER BY created_at DESC LIMIT 30",
+        total = db.execute(
+            "SELECT COUNT(*) as c FROM ads WHERE status='approved' AND city=?",
             (city,),
+        ).fetchone()["c"]
+        ads = db.execute(
+            "SELECT * FROM ads WHERE status='approved' AND city=? "
+            "ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            (city, per_page, page * per_page),
         ).fetchall()
 
     if not ads:
         await message.reply_text(f"📭 هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
         return
 
-    await message.reply_text(f"📚 آگهی‌های «{city}» (از جدید به قدیم):")
-    for ad in ads:
-        text = (
-            f"📢 آگهی #{ad['id']}\n"
-            f"📝 {ad['title']}\n"
-            f"📂 {ad['category']} → {ad['subcategory']}\n"
-            f"💰 {ad['price']}\n"
-            f"📍 {ad['city']}\n"
-            f"🗓 {ad['created_at']}"
-        )
-        kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
-        ])
-        await message.reply_text(text, reply_markup=kb)
+    lines = [f"📚 آگهی‌های «{city}» (صفحه {page + 1} از {(total - 1) // per_page + 1}):\n"]
+    buttons = []
+    for i, ad in enumerate(ads, start=page * per_page + 1):
+        lines.append(f"{i}. {ad['title']} | 💰 {ad['price']}")
+        buttons.append([InlineKeyboardButton(
+            f"{i}. {ad['title'][:40]}",
+            callback_data=f"view_ad_photos:{ad['id']}"
+        )])
+
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"ad_search_all_page:{city}:{page - 1}"))
+    if (page + 1) * per_page < total:
+        nav.append(InlineKeyboardButton("بعدی ▶️", callback_data=f"ad_search_all_page:{city}:{page + 1}"))
+    if nav:
+        buttons.append(nav)
+
+    await message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 def main():
     init_db()
