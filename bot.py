@@ -975,6 +975,26 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await update.message.reply_text("❌ کاربر تلگرامی پیدا نشد.")
         return
 
+    if flow == "ad_search_city":
+        query = text.strip()
+        matches = catalog_matches("cities", "ایران", "", query) + catalog_matches("cities", "افغانستان", "", query)
+        seen = set()
+        matches = [m for m in matches if not (m in seen or seen.add(m))]
+        if query not in matches:
+            matches.insert(0, query)
+        context.user_data["last_choices"] = matches
+        context.user_data["ad_search_city_query"] = query
+        context.user_data["flow"] = "ad_search_city_confirm"
+        keyboard = [[InlineKeyboardButton(f"📍 {query}", callback_data="ad_search_city_manual")]]
+        for i, city in enumerate(matches[:8]):
+            if city != query:
+                keyboard.append([InlineKeyboardButton(city, callback_data=f"pick:adsearchcity:{i}")])
+        await update.message.reply_text(
+            "شهر مورد نظر را انتخاب کنید یا تایپ کنید:",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+        return   
+
     # ---------- پاسخ کاربر به ادمین ----------
     if context.user_data.get("reply_to_admin"):
         context.user_data.pop("reply_to_admin", None)
@@ -1034,17 +1054,35 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ==========================================
     if flow == "ad_search_query":
         query = text[:80]
-        matches = catalog_matches("specialties", "", "", query)
-        if query not in matches:
-            matches.insert(0, query)
-        context.user_data["last_choices"] = matches
-        if matches:
+        city = context.user_data.get("ad_search_city", "")
+        with db_conn() as db:
+            ads = db.execute(
+                "SELECT * FROM ads WHERE status='approved' AND city=? "
+                "AND (title LIKE ? OR description LIKE ? OR category LIKE ? OR subcategory LIKE ?) "
+                "ORDER BY created_at DESC LIMIT 20",
+                (city, f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
+            ).fetchall()
+        if not ads:
             await update.message.reply_text(
-                "از موارد زیر انتخاب کنید یا متن مورد نظر را بنویسید:",
-                reply_markup=choices_keyboard("adsearchspec", matches),
+                f"هیچ آگهی‌ای با «{query}» در «{city}» پیدا نشد.\n"
+                "عبارت دیگری بنویسید یا از منوی اصلی استفاده کنید."
             )
-        else:
-            await update.message.reply_text("موردی با این نام پیدا نشد. لطفاً عبارت دیگری بنویسید:")
+            return
+        await update.message.reply_text(f"🔎 {len(ads)} آگهی با «{query}» در «{city}» پیدا شد:")
+        for ad in ads:
+            text_msg = (
+                f"📢 آگهی #{ad['id']}\n"
+                f"📝 {ad['title']}\n"
+                f"📂 {ad['category']} → {ad['subcategory']}\n"
+                f"💰 {ad['price']}\n"
+                f"📍 {ad['city']}\n"
+                f"🗓 {ad['created_at']}"
+            )
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
+            ])
+            await update.message.reply_text(text_msg, reply_markup=kb)
+        context.user_data["flow"] = None
         return
 
     # ==========================================
@@ -1672,6 +1710,17 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["reply_to_admin"] = True
         await q.message.reply_text("✍️ پیام خود را بنویسید تا برای مدیریت ارسال شود:")
         return   
+
+    if data == "ad_search_by_name":
+        context.user_data["flow"] = "ad_search_query"
+        await q.message.reply_text("🔍 نام کالا، خدمات یا تخصص مورد نظر را بنویسید:")
+        return
+
+    if data.startswith("ad_search_all:"):
+        city = data.split(":", 1)[1]
+        context.user_data["flow"] = None
+        await search_all_ads_by_city(q.message, city)
+        return    
 
         # ---------- پنل ادمین ----------
     if data == "admin_panel":
@@ -2815,13 +2864,32 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # ---------- جستجوی آگهی ----------
     if data == "search_ads":
-        context.user_data.clear()
-        context.user_data["flow"] = "ad_search_query"
+        context.user_data["ad_search_city"] = None
+        context.user_data["flow"] = "ad_search_city"
         await q.message.reply_text(
-            "🔎 لطفاً نام کالا، خدمات یا تخصص مورد نظر خود را برای جستجو بنویسید:\n"
-            "(مثلاً: موبایل، تعمیر کولر، خودرو)"
+            "📍 ابتدا نام شهر خود را بنویسید:"
         )
         return
+
+    if data == "ad_search_city_manual":
+        city = context.user_data.get("ad_search_city_query", "").strip()
+        if not city:
+            return await q.message.reply_text("❌ شهر مشخص نشد.")
+        context.user_data["ad_search_city"] = city
+        context.user_data["flow"] = None
+        await show_ad_search_options(q.message, city)
+        return
+
+    if data.startswith("pick:adsearchcity:"):
+        idx = int(data.split(":")[2])
+        values = context.user_data.get("last_choices", [])
+        if idx < 0 or idx >= len(values):
+            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
+        city = values[idx]
+        context.user_data["ad_search_city"] = city
+        context.user_data["flow"] = None
+        await show_ad_search_options(q.message, city)
+        return   
 
     if data.startswith("pick:adsearchspec:"):
         idx = int(data.split(":")[2])
@@ -4326,6 +4394,42 @@ async def admin_message_user_start(update: Update, context: ContextTypes.DEFAULT
         f"(این پیام از طرف «🛡 مدیریت ربات» برای کاربر ارسال می‌شود و هویت شما مخفی می‌ماند.)"
     )    
 
+async def show_ad_search_options(message, city: str):
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔍 نام کالا، خدمات یا تخصص را بنویس", callback_data="ad_search_by_name")],
+        [InlineKeyboardButton("📚 همه آگهی‌های این شهر (جدید به قدیم)", callback_data=f"ad_search_all:{city}")],
+        [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="main_menu")],
+    ])
+    await message.reply_text(
+        f"📍 شهر: {city}\n\nیکی از گزینه‌های زیر را انتخاب کنید:",
+        reply_markup=kb,
+    )
+
+async def search_all_ads_by_city(message, city: str):
+    with db_conn() as db:
+        ads = db.execute(
+            "SELECT * FROM ads WHERE status='approved' AND city=? ORDER BY created_at DESC LIMIT 30",
+            (city,),
+        ).fetchall()
+
+    if not ads:
+        await message.reply_text(f"📭 هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
+        return
+
+    await message.reply_text(f"📚 آگهی‌های «{city}» (از جدید به قدیم):")
+    for ad in ads:
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"📝 {ad['title']}\n"
+            f"📂 {ad['category']} → {ad['subcategory']}\n"
+            f"💰 {ad['price']}\n"
+            f"📍 {ad['city']}\n"
+            f"🗓 {ad['created_at']}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
+        ])
+        await message.reply_text(text, reply_markup=kb)
 
 def main():
     init_db()
