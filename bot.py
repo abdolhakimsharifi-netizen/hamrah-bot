@@ -3380,14 +3380,16 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
     buttons = []
     for idx, u in enumerate(users_list, start=page * per_page + 1):
         name = u["name"]
-        # اگر نام کاملاً انگلیسی بود، با LRM و RLE جدا شود تا چپ‌به‌راست نشود
+        # اگر نام انگلیسی بود، آن را داخل LRM قرار بده تا ترتیبش به هم نریزد
         if name.isascii():
-            name = f"\u202B\u200E{name}\u200E\u202C"
-        raw_label = f"{idx} - {name} (آیدی: {u['id']}) ({u['country']}، {u['city']}) - {u['spec']}"
+            name = f"\u200E{name}\u200E"
+        # فقط عدد id داخل پرانتز
+        raw_label = f"{idx} - {name} ({u['id']}) ({u['country']}، {u['city']}) - {u['spec']}"
         if len(raw_label) > 60:
             raw_label = raw_label[:57] + "..."
         label = "\u202B" + raw_label
         buttons.append([InlineKeyboardButton(label, callback_data=f"admin_view_user:{u['id']}")])
+        
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("قبلی", callback_data=f"admin_users:{page - 1}"))
