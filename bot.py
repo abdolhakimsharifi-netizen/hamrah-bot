@@ -3378,14 +3378,16 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
 
     buttons = []
     for u in users_list:
-        # بدون ایموجی و بدون خط جداکننده طولانی
-        raw_label = f"{u['id']} - {u['name']} ({u['country']}، {u['city']}) - {u['spec']}"
+        name = u["name"]
+        # اگر نام انگلیسی بود، LRM دور آن بگذار تا برعکس نشود
+        if name.isascii():
+            name = f"\u200E{name}\u200E"
+        raw_label = f"{u['id']} - {name} ({u['country']}، {u['city']}) - {u['spec']}"
         if len(raw_label) > 60:
             raw_label = raw_label[:57] + "..."
-        # افزودن کاراکتر راست‌به‌چپ تا نام‌های لاتین درست نمایش داده شوند
         label = "\u202B" + raw_label
         buttons.append([InlineKeyboardButton(label, callback_data=f"admin_view_user:{u['id']}")])
-
+        
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("قبلی", callback_data=f"admin_users:{page - 1}"))
