@@ -2867,7 +2867,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["ad_search_city"] = None
         context.user_data["flow"] = "ad_search_city"
         await q.message.reply_text(
-            "📍 ابتدا نام شهر خود را بنویسید:"
+            " ابتدا نام شهر مورد نظر را بنویسید:"
         )
         return
 
