@@ -4296,9 +4296,10 @@ async def admin_view_user(update: Update, context: ContextTypes.DEFAULT_TYPE, us
     )
 
     kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("✉️ ارسال پیام به کاربر", callback_data=f"admin_msg_user:{user_id}")],
-        [InlineKeyboardButton("🖼 مشاهده رزومه/پروفایل گرافیکی", callback_data=f"show_profile_admin:{user_id}")],
-        [InlineKeyboardButton("🔙 بازگشت به لیست کاربران", callback_data="admin_users:0")],
+    [InlineKeyboardButton("✉️ ارسال پیام به کاربر", callback_data=f"admin_msg_user:{user_id}")],
+    [InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")],
+    [InlineKeyboardButton("🖼 مشاهده رزومه/پروفایل گرافیکی", callback_data=f"show_profile_admin:{user_id}")],
+    [InlineKeyboardButton("🔙 بازگشت به لیست کاربران", callback_data="admin_users:0")],
     ])
     await target.reply_text(text, reply_markup=kb)    
 
