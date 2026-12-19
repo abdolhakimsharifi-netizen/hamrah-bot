@@ -3379,6 +3379,8 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
     buttons = []
     for idx, u in enumerate(users_list, start=page * per_page + 1):
         name = u["name"]
+        if name.isascii():
+            name = f"کاربر {name}"  # پیشوند فارسی
         raw_label = f"{idx} - {name} ({u['id']}) ({u['country']}، {u['city']}) - {u['spec']}"
         if len(raw_label) > 60:
             raw_label = raw_label[:57] + "..."
