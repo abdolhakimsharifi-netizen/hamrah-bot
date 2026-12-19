@@ -3336,7 +3336,7 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await target.reply_text("🛠 پنل مدیریت ادمین\n\nیک بخش را انتخاب کنید:", reply_markup=keyboard)
 
 async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
-    """لیست کاربران با اطلاعات کامل‌تر، بدون علائم/ایموجی و ترتیب صعودی"""
+    """لیست کاربران با صفحه‌بندی و دکمه مشاهده جزئیات"""
     q = update.callback_query
     if q:
         await q.answer()
@@ -3376,18 +3376,20 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
         await target.reply_text("هیچ کاربری یافت نشد.")
         return
 
+    # ⬇️⬇️⬇️ اینجا همان بلوکی است که باید باشد ⬇️⬇️⬇️
     buttons = []
-    for u in users_list:
+    for idx, u in enumerate(users_list, start=page * per_page + 1):
         name = u["name"]
-        # اگر نام انگلیسی بود، LRM دور آن بگذار تا برعکس نشود
+        # جدا کردن نام لاتین با LRM برای جلوگیری از برعکس شدن
         if name.isascii():
             name = f"\u200E{name}\u200E"
-        raw_label = f"{u['id']} - {name} ({u['country']}، {u['city']}) - {u['spec']}"
+        raw_label = f"{idx} - {name} ({u['country']}، {u['city']}) - {u['spec']}"
         if len(raw_label) > 60:
             raw_label = raw_label[:57] + "..."
         label = "\u202B" + raw_label
         buttons.append([InlineKeyboardButton(label, callback_data=f"admin_view_user:{u['id']}")])
-        
+    # ⬆️⬆️⬆️ پایان بلوک ⬆️⬆️⬆️
+
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("قبلی", callback_data=f"admin_users:{page - 1}"))
