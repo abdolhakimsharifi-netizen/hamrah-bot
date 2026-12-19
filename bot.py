@@ -1037,7 +1037,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📝 {job['title']}\n"
                 f"🧰 {job['specialty']}\n"
                 f"📍 {job['city']} | 💰 {job['wage']}\n"
-                f"🗓 {job['created_at']}"
+                f"🗓 {_to_jalali(job['created_at'])}"
             )
             kb = InlineKeyboardMarkup([
                 [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
@@ -1076,7 +1076,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📂 {ad['category']} → {ad['subcategory']}\n"
                 f"💰 {ad['price']}\n"
                 f"📍 {ad['city']}\n"
-                f"🗓 {ad['created_at']}"
+                f"🗓 {_to_jalali(ad['created_at'])}"
             )
             kb = InlineKeyboardMarkup([
                 [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
@@ -1994,21 +1994,36 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("view_ad_photos:"):
         ad_id = int(data.split(":")[1])
         with db_conn() as db:
+            ad = db.execute(
+                "SELECT a.*, u.name as user_name FROM ads a LEFT JOIN users u ON a.user_id=u.id WHERE a.id=?",
+                (ad_id,)
+            ).fetchone()
             photos = db.execute("SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)).fetchall()
-            
+
+        if not ad:
+            return await q.message.reply_text("آگهی پیدا نشد.")
+
+        date_fa = _to_jalali(ad['created_at'])
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"📝 عنوان: {ad['title']}\n"
+            f"📄 توضیحات: {ad['description']}\n"
+            f"📂 دسته: {ad['category']} → {ad['subcategory']}\n"
+            f"💰 قیمت: {ad['price']}\n"
+            f"📍 شهر: {ad['city']}\n"
+            f"📞 تماس: {ad['contact_phone'] or '—'}\n"
+            f"✈️ تلگرام: {ad['contact_telegram'] or '—'}\n"
+            f"📅 تاریخ ثبت: {date_fa}"
+        )
+
         photo_ids = [p["file_id"] for p in photos]
-        
         if not photo_ids:
-            return await q.message.reply_text("این آگهی عکسی ندارد.")
-            
-        await q.message.reply_text("📸 در حال نمایش عکس‌های آگهی...")
-        
-        # ارسال همه عکس‌ها به صورت یک آلبوم. کاربر می‌تواند روی آن‌ها کلیک کند تا بزرگ شود.
-        if len(photo_ids) == 1:
-            await q.message.reply_photo(photo=photo_ids[0])
+            await q.message.reply_text(text + "\n\n📷 این آگهی عکسی ندارد.")
+        elif len(photo_ids) == 1:
+            await q.message.reply_photo(photo=photo_ids[0], caption=text)
         else:
             from telegram import InputMediaPhoto
-            media_group = [InputMediaPhoto(media=p) for p in photo_ids]
+            media_group = [InputMediaPhoto(media=p, caption=text if i == 0 else "") for i, p in enumerate(photo_ids)]
             await q.message.reply_media_group(media=media_group)
         return
 
@@ -3546,7 +3561,7 @@ async def admin_list_ads(update: Update, context: ContextTypes.DEFAULT_TYPE, pag
             f"💰 {ad['price']}\n"
             f"📞 {ad['contact_phone'] or '—'}\n"
             f"✈️ {ad['contact_telegram'] or '—'}\n"
-            f"🗓 {ad['created_at']}"
+            f"🗓 {_to_jalali(ad['created_at'])}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("✅ تأیید", callback_data=f"admin_approve_ad:{ad['id']}"),
@@ -3770,7 +3785,7 @@ async def admin_jobs_by_range(update: Update, context: ContextTypes.DEFAULT_TYPE
             f"🧰 تخصص: {job['specialty']}\n"
             f"📍 {job['city']} | 👥 {job['headcount']} نفر\n"
             f"💰 {job['wage']}\n"
-            f"🗓 {job['created_at']}"
+            f"🗓 {_to_jalali(job['created_at'])}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
@@ -3889,7 +3904,7 @@ async def admin_jobs_day(update: Update, context: ContextTypes.DEFAULT_TYPE, dat
             f"🧰 تخصص: {job['specialty']}\n"
             f"📍 {job['city']} | 👥 {job['headcount']} نفر\n"
             f"💰 {job['wage']}\n"
-            f"🗓 {job['created_at']}"
+            f"🗓 {_to_jalali(job['created_at'])}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_job:{job['id']}"),
@@ -4063,7 +4078,7 @@ async def admin_ads_by_range(update: Update, context: ContextTypes.DEFAULT_TYPE,
             f"📂 {ad['category']} → {ad['subcategory']}\n"
             f"📝 {ad['title']}\n"
             f"📍 {ad['city']} | 💰 {ad['price']}\n"
-            f"🗓 {ad['created_at']}"
+            f"🗓 {_to_jalali(ad['created_at'])}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_ad:{ad['id']}"),
@@ -4177,7 +4192,7 @@ async def admin_ads_day(update: Update, context: ContextTypes.DEFAULT_TYPE, date
             f"👤 {ad['user_name'] or 'بی‌نام'}\n"
             f"📝 {ad['title']}\n"
             f"📍 {ad['city']} | 💰 {ad['price']}\n"
-            f"🗓 {ad['created_at']}"
+            f"🗓 {_to_jalali(ad['created_at'])}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"admin_view_ad:{ad['id']}"),
@@ -4242,7 +4257,7 @@ async def admin_view_ad(update: Update, context: ContextTypes.DEFAULT_TYPE, ad_i
         f"📍 شهر: {ad['city']}\n"
         f"📞 تماس آگهی: {ad['contact_phone'] or '—'}\n"
         f"✈️ تلگرام آگهی: {ad['contact_telegram'] or '—'}\n"
-        f"🗓 تاریخ: {ad['created_at']}\n"
+        f"🗓 تاریخ: {_to_jalali(ad['created_at'])}"
         f"وضعیت: {ad['status']}"
     )
     kb = InlineKeyboardMarkup([
@@ -4288,7 +4303,7 @@ async def user_ads_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"عنوان: {ad['title']}\n"
             f"📍 {ad['city']}\n"
             f"وضعیت: {status_fa}\n"
-            f"🗓 {ad['created_at']}"
+            f"🗓 {_to_jalali(ad['created_at'])}"
         )
         kb = InlineKeyboardMarkup([
             [InlineKeyboardButton("✏️ اصلاح", callback_data=f"user_edit_ad:{ad['id']}"),
@@ -4371,7 +4386,7 @@ async def admin_view_user(update: Update, context: ContextTypes.DEFAULT_TYPE, us
         f"✈️ آیدی تلگرام: {user['telegram_username'] or '—'} (نمایش عمومی: {'بله' if user['telegram_public'] else 'خیر'})\n"
         f"📄 توضیحات/رزومه: {user['resume'] or '—'}\n"
         f"🖼 تعداد نمونه‌کار: {portfolio_count}\n"
-        f"🗓 تاریخ عضویت: {user['created_at']}"
+        f"🗓 تاریخ عضویت: {_to_jalali(user['created_at'])}"
     )
 
     kb = InlineKeyboardMarkup([
@@ -4429,15 +4444,24 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
         await message.reply_text(f"📭 هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
         return
 
-    lines = [f"📚 آگهی‌های «{city}» (صفحه {page + 1} از {(total - 1) // per_page + 1}):\n"]
+    # متن خلاصه بالا (بدون عبارت جدید به قدیم)
+    header = f"📚 آگهی‌های «{city}» (صفحه {page + 1} از {(total - 1) // per_page + 1})"
+    
+    # دکمه‌ها: هر آگهی در یک دکمه با خلاصه دوخطی
     buttons = []
     for i, ad in enumerate(ads, start=page * per_page + 1):
-        lines.append(f"{i}. {ad['title']} | 💰 {ad['price']}")
+        price = ad['price'] or 'توافقی'
+        short_title = (ad['title'] or 'بدون عنوان')[:35]
+        # خط اول: شماره + عنوان + قیمت
+        # خط دوم: دسته + تاریخ شمسی
+        date_fa = _to_jalali(ad['created_at'])
+        label = f"{i}. {short_title} | 💰 {price}\n📅 {date_fa}"
         buttons.append([InlineKeyboardButton(
-            f"{i}. {ad['title'][:40]}",
+            label,
             callback_data=f"view_ad_photos:{ad['id']}"
         )])
 
+    # ناوبری صفحه‌بندی
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"ad_search_all_page:{city}:{page - 1}"))
@@ -4446,7 +4470,49 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
     if nav:
         buttons.append(nav)
 
-    await message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
+    buttons.append([InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="main_menu")])
+
+    await message.reply_text(header, reply_markup=InlineKeyboardMarkup(buttons))
+
+def _to_jalali(dt_str: str) -> str:
+    """تبدیل تاریخ میلادی (YYYY-MM-DD HH:MM:SS) به شمسی"""
+    if not dt_str:
+        return "—"
+    try:
+        # جدا کردن بخش تاریخ و ساعت
+        date_part = dt_str.split(" ")[0]
+        y, m, d = map(int, date_part.split("-"))
+        # الگوریتم تبدیل میلادی به شمسی
+        g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+        gy = y - 1600
+        gm = m - 1
+        gd = d - 1
+        g_day_no = 365 * gy + (gy + 3) // 4 - (gy + 99) // 100 + (gy + 399) // 400
+        for i in range(gm):
+            g_day_no += g_d_m[i]
+        if gm > 1 and ((y % 4 == 0 and y % 100 != 0) or (y % 400 == 0)):
+            g_day_no += 1
+        g_day_no += gd
+        j_day_no = g_day_no - 79
+        j_np = j_day_no // 12053
+        j_day_no %= 12053
+        jy = 979 + 33 * j_np + 4 * (j_day_no // 1461)
+        j_day_no %= 1461
+        if j_day_no >= 366:
+            jy += (j_day_no - 1) // 365
+            j_day_no = (j_day_no - 1) % 365
+        j_month_days = [31, 31, 31, 31, 31, 31, 30, 30, 30, 30, 30, 29]
+        jm = 0
+        for i in range(12):
+            if j_day_no < j_month_days[i]:
+                jm = i + 1
+                break
+            j_day_no -= j_month_days[i]
+        jd = j_day_no + 1
+        time_part = dt_str.split(" ")[1][:5] if " " in dt_str else ""
+        return f"{jy}/{jm:02d}/{jd:02d} {time_part}".strip()
+    except Exception:
+        return dt_str    
 
 def main():
     init_db()
