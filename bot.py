@@ -804,7 +804,7 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
 
     if profile_photo:
         try:
-            tg_file = await message.get_bot().get_file(profile_photo["file_id"])
+            tg_file = await context.bot.get_file(profile_photo["file_id"])
             b = await tg_file.download_as_bytearray()
             prof_img = Image.open(io.BytesIO(b)).convert("RGB").resize((220, 220))
             img.paste(prof_img, (40, 180))
@@ -1624,6 +1624,38 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user_id = int(data.split(":")[1])
         await admin_view_user(update, context, user_id)
         return 
+
+    if data.startswith("show_profile_admin:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        target_uid = int(data.split(":")[1])
+        with db_conn() as db:
+            user = db.execute("SELECT * FROM users WHERE id=?", (target_uid,)).fetchone()
+            specs = [r["title"] for r in db.execute(
+                "SELECT title FROM specialties WHERE user_id=? ORDER BY position", (target_uid,)
+            ).fetchall()]
+            profile_photo = db.execute(
+                "SELECT file_id FROM portfolio WHERE user_id=? AND caption='__profile_photo__' ORDER BY id DESC LIMIT 1",
+                (target_uid,)
+            ).fetchone()
+        if not user:
+            return await q.message.reply_text("کاربر پیدا نشد.")
+        text = (
+            f"👤 پروفایل کاربر #{user['id']}\n\n"
+            f"📝 نام: {user['name'] or '—'}\n"
+            f"🌍 کشور: {user['country'] or '—'}\n"
+            f"📍 شهر: {user['city'] or '—'}\n"
+            f"🧰 دسته: {user['category'] or '—'}\n"
+            f"💼 تخصص‌ها: {'، '.join(specs) if specs else '—'}\n"
+            f"📞 شماره: {user['phone'] or '—'}\n"
+            f"✈️ تلگرام: {user['telegram_username'] or '—'}\n"
+            f"📄 رزومه: {user['resume'] or '—'}"
+        )
+        if profile_photo:
+            await q.message.reply_photo(photo=profile_photo["file_id"], caption=text)
+        else:
+            await q.message.reply_text(text)
+        return  
     
     if data.startswith("admin_msg_user:"):
         if tg_uid != ADMIN_ID:
