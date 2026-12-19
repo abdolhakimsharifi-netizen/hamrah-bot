@@ -965,7 +965,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     ]])
                     await context.bot.send_message(
                         chat_id=row["platform_uid"],
-                        text=f" پیام از طرف مدیریت :\n\n{text}\n\ برای پاسخ، روی دکمه زیر بزنید.",
+                        text=f" پیام از طرف مدیریت :\n\n{text}\n.",
                         reply_markup=kb,
                     )
                     await update.message.reply_text("✅ پیام برای کاربر ارسال شد.")
