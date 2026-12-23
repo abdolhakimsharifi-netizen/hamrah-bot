@@ -189,6 +189,7 @@ def init_db():
             description TEXT NOT NULL,
             price TEXT NOT NULL DEFAULT '',
             city TEXT NOT NULL,
+            neighborhood TEXT NOT NULL DEFAULT '',
             contact_phone TEXT NOT NULL DEFAULT '',
             contact_telegram TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'pending',
@@ -206,8 +207,11 @@ def init_db():
 
         CREATE INDEX IF NOT EXISTS idx_users_city ON users(city);
         """)
+        try:
+            db.execute("ALTER TABLE ads ADD COLUMN neighborhood TEXT NOT NULL DEFAULT ''")
+        except Exception:
+            pass
         _seed_catalogs(db)
-
 
 def _seed_catalogs(db):
     cities = {
@@ -1314,6 +1318,100 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("edit_ad_id", None)
         await update.message.reply_text("✅ شهر آگهی به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
         return
+
+        # ==========================================
+    # ۴. ثبت آگهی (دیوار)
+    # ==========================================
+    if flow == "ad_title":
+        context.user_data["ad_title"] = text[:100]
+        context.user_data["flow"] = "ad_description"
+        await update.message.reply_text("توضیحات کامل آگهی را وارد کنید:")
+        return
+
+    if flow == "ad_description":
+        context.user_data["ad_description"] = text[:2000]
+        context.user_data["flow"] = "ad_price"
+        await update.message.reply_text("قیمت را وارد کنید (یا بنویسید «توافقی»):")
+        return
+
+    if flow == "ad_price":
+        context.user_data["ad_price"] = text[:50]
+        context.user_data["flow"] = "ad_city"
+        await update.message.reply_text("لطفاً نام شهر خود را بنویسید:")
+        return
+
+    if flow == "ad_neighborhood":
+        neighborhood = text.strip()
+        if len(neighborhood) > 20:
+            await update.message.reply_text("❌ نام محله حداکثر ۲۰ کاراکتر باشد. دوباره بنویسید:")
+            return
+        context.user_data["ad_neighborhood"] = neighborhood
+        context.user_data["flow"] = "ad_phone"
+        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_phone")]]
+        if user and user["phone"]:
+            buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
+        await update.message.reply_text(
+            "شماره تماس خود را وارد کنید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
+        return
+
+    if flow in ("ad_city", "ad_city_confirm"):
+        query = text[:80]
+        matches = (
+            catalog_matches("cities", "ایران", "", query)
+            + catalog_matches("cities", "افغانستان", "", query)
+        )
+        seen = set()
+        matches = [m for m in matches if not (m in seen or seen.add(m))]
+        if query in matches:
+            matches.remove(query)
+        context.user_data["last_choices"] = matches
+        context.user_data["flow"] = "ad_city_confirm"
+        context.user_data["ad_city_manual"] = query
+        keyboard = [[InlineKeyboardButton(f"{query}", callback_data="adcity_manual")]]
+        for i, city in enumerate(matches):
+            keyboard.append([InlineKeyboardButton(city, callback_data=f"pick:adcity:{i}")])
+        await update.message.reply_text(
+            "لطفاً شهر مورد نظر را انتخاب کنید:",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+        return
+
+    if flow == "ad_phone":
+        phone = text.replace(" ", "").replace("-", "")
+        if not re.fullmatch(r"\+?\d{8,15}", phone):
+            await update.message.reply_text("شماره معتبر وارد کنید (فقط رقم).")
+            return
+        context.user_data["ad_phone"] = phone
+        context.user_data["flow"] = "ad_telegram"
+        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_telegram")]]
+        if update.effective_user.username:
+            buttons.append([InlineKeyboardButton(
+                f"ثبت آیدی من: @{update.effective_user.username}",
+                callback_data="use_my_ad_telegram",
+            )])
+        await update.message.reply_text(
+            "آیدی تلگرام خود را وارد کنید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
+        return
+
+    if flow == "ad_telegram":
+        username = text[:64].strip()
+        if username.lower() in ("ندارم", "-", "none", "/skip", "مایل نیستم"):
+            username = ""
+        elif username and not username.startswith("@"):
+            username = "@" + username
+        context.user_data["ad_telegram"] = username
+        context.user_data["flow"] = "ad_photo"
+        await update.message.reply_text(
+            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
+            ]]),
+        )
+        return    
 
     # ==========================================
     # ۵. ثبت آگهی استخدام
@@ -2620,7 +2718,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return await q.message.reply_text("❌ شهر مشخص نشد. لطفاً دوباره امتحان کنید.")
         
         context.user_data["ad_city"] = city_name
-        context.user_data["flow"] = "ad_phone"
+        context.user_data["flow"] = "ad_neighborhood"
         
         # 👇 ارسال درخواست به ادمین برای ثبت شهر در دیتابیس
         with db_conn() as db:
@@ -2667,7 +2765,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen_city = values[idx]
         context.user_data["ad_city"] = chosen_city
-        context.user_data["flow"] = "ad_phone"
+        context.user_data["flow"] = "ad_neighborhood"
         context.user_data.pop("last_choices", None)
         
         # 👇 ادغام دو پیام در یک پیام
@@ -2741,10 +2839,12 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             with db_conn() as db:
                 # ۱. ذخیره آگهی در جدول اصلی
                 cur = db.execute(
-                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
+                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, neighborhood, contact_phone, contact_telegram, status) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,'pending')",
                     (uid, d.get("ad_category", "نامشخص"), d.get("ad_subcategory", "نامشخص"),
                      d.get("ad_title", "بدون عنوان"), d.get("ad_description", "بدون توضیحات"),
                      d.get("ad_price", "توافقی"), d.get("ad_city", "نامشخص"),
+                     d.get("ad_neighborhood", ""),
                      ad_phone, ad_telegram),
                 )
                 ad_id = cur.lastrowid
@@ -4454,16 +4554,16 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
             desc = desc[:27] + '...'
         date_fa = _to_jalali(ad['created_at'])
 
+        neighborhood = ad['neighborhood'] or ''
         # بدون ایموجی، با جداکننده | در دو خط
         label = (
             f"{i}. {title} | {price}\n"
-            f"{desc or 'بدون توضیح'} | {date_fa}"
+            f"{desc or 'بدون توضیح'} | {neighborhood} | {date_fa}"
         )
         buttons.append([InlineKeyboardButton(
             label,
             callback_data=f"view_ad_photos:{ad['id']}"
         )])
-
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("قبلی", callback_data=f"ad_search_all_page:{city}:{page - 1}"))
