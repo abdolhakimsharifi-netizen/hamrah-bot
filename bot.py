@@ -1059,46 +1059,60 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if flow == "ad_search_query":
         query = text[:80]
         city = context.user_data.get("ad_search_city", "")
+        context.user_data["ad_search_last_query"] = query
+        context.user_data["ad_search_city"] = city
+
         with db_conn() as db:
+            total = db.execute(
+                "SELECT COUNT(*) as c FROM ads WHERE status='approved' AND city=? "
+                "AND (title LIKE ? OR description LIKE ? OR category LIKE ? OR subcategory LIKE ?)",
+                (city, f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
+            ).fetchone()["c"]
             ads = db.execute(
                 "SELECT * FROM ads WHERE status='approved' AND city=? "
                 "AND (title LIKE ? OR description LIKE ? OR category LIKE ? OR subcategory LIKE ?) "
-                "ORDER BY created_at DESC LIMIT 20",
+                "ORDER BY created_at DESC LIMIT 5 OFFSET 0",
                 (city, f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
             ).fetchall()
+
         if not ads:
             await update.message.reply_text(
                 f"هیچ آگهی‌ای با «{query}» در «{city}» پیدا نشد."
             )
+            context.user_data["flow"] = None
             return
 
-        header = f"آگهی‌های «{city}» با «{query}» ({len(ads)} نتیجه)"
-        buttons = []
-        for i, ad in enumerate(ads, start=1):
-            title = (ad['title'] or 'بدون عنوان')[:22]
-            price = (ad['price'] or 'توافقی')[:12]
-            desc = (ad['description'] or '').replace('\n', ' ').strip()
-            if len(desc) > 22:
-                desc = desc[:19] + '...'
-            neighborhood = (ad['neighborhood'] or '')[:15]
-            date_fa = _to_jalali_date(ad['created_at'])
+        await update.message.reply_text(
+            f"آگهی‌های «{city}» با «{query}» (صفحه 1 از {(total - 1) // 5 + 1}):"
+        )
 
-            line2_parts = [desc or 'بدون توضیح']
-            if neighborhood:
-                line2_parts.append(neighborhood)
-            line2_parts.append(date_fa)
-            label = (
-                f"{i}. {title} | {price}\n"
-                f"{' | '.join(line2_parts)}"
+        for ad in ads:
+            date_fa = _to_jalali(ad['created_at'])
+            text_msg = (
+                f"📢 آگهی #{ad['id']}\n"
+                f"📝 {ad['title']}\n"
+                f"📂 {ad['category']} → {ad['subcategory']}\n"
+                f"💰 {ad['price']}\n"
+                f"📍 {ad['city']}"
+                + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
+                + f"\n🗓 {date_fa}"
             )
-            buttons.append([
-                InlineKeyboardButton(label, callback_data=f"view_ad_photos:{ad['id']}"),
-                InlineKeyboardButton("جزییات", callback_data=f"view_ad_photos:{ad['id']}"),
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
             ])
+            await update.message.reply_text(text_msg, reply_markup=kb)
 
-        buttons.append([InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")])
+        if total > 5:
+            kb_next = InlineKeyboardMarkup([[
+                InlineKeyboardButton("ادامه", callback_data="ad_search_query_next:1")
+            ]])
+            await update.message.reply_text("برای دیدن نتایج بعدی روی «ادامه» بزنید:", reply_markup=kb_next)
+        else:
+            kb_end = InlineKeyboardMarkup([[
+                InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")
+            ]])
+            await update.message.reply_text("پایان نتایج.", reply_markup=kb_end)
 
-        await update.message.reply_text(header, reply_markup=InlineKeyboardMarkup(buttons))
         context.user_data["flow"] = None
         return
     # ==========================================
@@ -1837,6 +1851,61 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         city = parts[1]
         page = int(parts[2])
         await search_all_ads_by_city(q.message, city, page)
+        return    
+
+    if data.startswith("ad_search_query_next:"):
+        page = int(data.split(":")[1])
+        query = context.user_data.get("ad_search_last_query", "")
+        city = context.user_data.get("ad_search_city", "")
+        if not query or not city:
+            return await q.message.reply_text("جستجو منقضی شده. دوباره جستجو کنید.")
+
+        with db_conn() as db:
+            total = db.execute(
+                "SELECT COUNT(*) as c FROM ads WHERE status='approved' AND city=? "
+                "AND (title LIKE ? OR description LIKE ? OR category LIKE ? OR subcategory LIKE ?)",
+                (city, f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
+            ).fetchone()["c"]
+            ads = db.execute(
+                "SELECT * FROM ads WHERE status='approved' AND city=? "
+                "AND (title LIKE ? OR description LIKE ? OR category LIKE ? OR subcategory LIKE ?) "
+                "ORDER BY created_at DESC LIMIT 5 OFFSET ?",
+                (city, f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%", page * 5),
+            ).fetchall()
+
+        if not ads:
+            return await q.message.reply_text("نتایج بیشتری وجود ندارد.")
+
+        await q.message.reply_text(
+            f"آگهی‌های «{city}» با «{query}» (صفحه {page + 1} از {(total - 1) // 5 + 1}):"
+        )
+
+        for ad in ads:
+            date_fa = _to_jalali(ad['created_at'])
+            text_msg = (
+                f"📢 آگهی #{ad['id']}\n"
+                f"📝 {ad['title']}\n"
+                f"📂 {ad['category']} → {ad['subcategory']}\n"
+                f"💰 {ad['price']}\n"
+                f"📍 {ad['city']}"
+                + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
+                + f"\n🗓 {date_fa}"
+            )
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
+            ])
+            await q.message.reply_text(text_msg, reply_markup=kb)
+
+        if (page + 1) * 5 < total:
+            kb_next = InlineKeyboardMarkup([[
+                InlineKeyboardButton("ادامه", callback_data=f"ad_search_query_next:{page + 1}")
+            ]])
+            await q.message.reply_text("برای دیدن نتایج بعدی روی «ادامه» بزنید:", reply_markup=kb_next)
+        else:
+            kb_end = InlineKeyboardMarkup([[
+                InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")
+            ]])
+            await q.message.reply_text("پایان نتایج.", reply_markup=kb_end)
         return    
 
         # ---------- پنل ادمین ----------
@@ -4540,7 +4609,7 @@ async def show_ad_search_options(message, city: str):
     )
 
 async def search_all_ads_by_city(message, city: str, page: int = 0):
-    per_page = 20
+    per_page = 5
     with db_conn() as db:
         total = db.execute(
             "SELECT COUNT(*) as c FROM ads WHERE status='approved' AND city=?",
@@ -4556,41 +4625,37 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
         await message.reply_text(f"هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
         return
 
-    header = f"آگهی‌های «{city}» - صفحه {page + 1} از {(total - 1) // per_page + 1}"
-    buttons = []
-    for i, ad in enumerate(ads, start=page * per_page + 1):
-        title = (ad['title'] or 'بدون عنوان')[:22]
-        price = (ad['price'] or 'توافقی')[:12]
-        desc = (ad['description'] or '').replace('\n', ' ').strip()
-        if len(desc) > 22:
-            desc = desc[:19] + '...'
-        neighborhood = (ad['neighborhood'] or '')[:15]
-        date_fa = _to_jalali_date(ad['created_at'])
+    await message.reply_text(
+        f"آگهی‌های «{city}» (صفحه {page + 1} از {(total - 1) // per_page + 1}):"
+    )
 
-        line2_parts = [desc or 'بدون توضیح']
-        if neighborhood:
-            line2_parts.append(neighborhood)
-        line2_parts.append(date_fa)
-        label = (
-            f"{i}. {title} | {price}\n"
-            f"{' | '.join(line2_parts)}"
+    for ad in ads:
+        date_fa = _to_jalali(ad['created_at'])
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"📝 {ad['title']}\n"
+            f"📂 {ad['category']} → {ad['subcategory']}\n"
+            f"💰 {ad['price']}\n"
+            f"📍 {ad['city']}"
+            + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
+            + f"\n🗓 {date_fa}"
         )
-        buttons.append([InlineKeyboardButton(
-            label,
-            callback_data=f"view_ad_photos:{ad['id']}"
-        )])
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
+        ])
+        await message.reply_text(text, reply_markup=kb)
 
-    nav = []
-    if page > 0:
-        nav.append(InlineKeyboardButton("قبلی", callback_data=f"ad_search_all_page:{city}:{page - 1}"))
+    # دکمه ادامه در پیام آخر
     if (page + 1) * per_page < total:
-        nav.append(InlineKeyboardButton("ادامه", callback_data=f"ad_search_all_page:{city}:{page + 1}"))
-    if nav:
-        buttons.append(nav)
-
-    buttons.append([InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")])
-
-    await message.reply_text(header, reply_markup=InlineKeyboardMarkup(buttons))
+        kb_next = InlineKeyboardMarkup([[
+            InlineKeyboardButton("ادامه", callback_data=f"ad_search_all_page:{city}:{page + 1}")
+        ]])
+        await message.reply_text("برای دیدن آگهی‌های بعدی روی «ادامه» بزنید:", reply_markup=kb_next)
+    else:
+        kb_end = InlineKeyboardMarkup([[
+            InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")
+        ]])
+        await message.reply_text("پایان آگهی‌ها.", reply_markup=kb_end)
 
 def _to_jalali(dt_str: str) -> str:
     """تبدیل تاریخ میلادی (YYYY-MM-DD HH:MM:SS) به شمسی - الگوریتم استاندارد"""
