@@ -4545,20 +4545,26 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
         return
 
     header = f"آگهی‌های «{city}» - صفحه {page + 1} از {(total - 1) // per_page + 1}"
+   
     buttons = []
     for i, ad in enumerate(ads, start=page * per_page + 1):
-        title = (ad['title'] or 'بدون عنوان')[:25]
-        price = ad['price'] or 'توافقی'
+        title = (ad['title'] or 'بدون عنوان')[:22]
+        price = (ad['price'] or 'توافقی')[:12]
         desc = (ad['description'] or '').replace('\n', ' ').strip()
-        if len(desc) > 30:
-            desc = desc[:27] + '...'
-        date_fa = _to_jalali(ad['created_at'])
+        if len(desc) > 22:
+            desc = desc[:19] + '...'
+        neighborhood = (ad['neighborhood'] or '')[:15]
+        date_fa = _to_jalali_date(ad['created_at'])
 
-        neighborhood = ad['neighborhood'] or ''
-        # بدون ایموجی، با جداکننده | در دو خط
+        # خط اول: شماره | عنوان | قیمت
+        # خط دوم: توضیحات | محله | تاریخ
+        line2_parts = [desc or 'بدون توضیح']
+        if neighborhood:
+            line2_parts.append(neighborhood)
+        line2_parts.append(date_fa)
         label = (
             f"{i}. {title} | {price}\n"
-            f"{desc or 'بدون توضیح'} | {neighborhood} | {date_fa}"
+            f"{' | '.join(line2_parts)}"
         )
         buttons.append([InlineKeyboardButton(
             label,
@@ -4619,6 +4625,11 @@ def _to_jalali(dt_str: str) -> str:
         return f"{jy}/{jm:02d}/{jd:02d} {time_part}".strip()
     except Exception:
         return dt_str  
+
+def _to_jalali_date(dt_str: str) -> str:
+    """تاریخ شمسی بدون ساعت برای نمایش در لیست‌ها"""
+    full = _to_jalali(dt_str)
+    return full.split(" ")[0] if full else "—"    
 
 def main():
     init_db()
