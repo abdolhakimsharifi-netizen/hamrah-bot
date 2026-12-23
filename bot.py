@@ -4454,8 +4454,7 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
             desc = desc[:27] + '...'
         date_fa = _to_jalali(ad['created_at'])
 
-        # خط اول: شماره | عنوان | قیمت
-        # خط دوم: توضیحات | تاریخ
+        # بدون ایموجی، با جداکننده | در دو خط
         label = (
             f"{i}. {title} | {price}\n"
             f"{desc or 'بدون توضیح'} | {date_fa}"
@@ -4478,42 +4477,48 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
     await message.reply_text(header, reply_markup=InlineKeyboardMarkup(buttons))
 
 def _to_jalali(dt_str: str) -> str:
+    """تبدیل تاریخ میلادی (YYYY-MM-DD HH:MM:SS) به شمسی - الگوریتم استاندارد"""
     if not dt_str:
         return "—"
     try:
-        from datetime import datetime, timedelta
-        # پاکسازی: فقط بخش تاریخ و ساعت
-        s = dt_str.strip().replace("T", " ")
-        dt = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S")
-        # تبدیل دقیق میلادی به شمسی
-        g_y, g_m, g_d = dt.year, dt.month, dt.day
-        g_days = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
-        gy = g_y - 1600
-        gm = g_m - 1
-        gd = g_d - 1
-        day_no = 365 * gy + (gy + 3) // 4 - (gy + 99) // 100 + (gy + 399) // 400
-        day_no += sum(g_days[:gm]) + gd
-        if gm > 1 and ((g_y % 4 == 0 and g_y % 100 != 0) or (g_y % 400 == 0)):
-            day_no += 1
-        day_no -= 79
-        n53 = day_no // 12053
-        day_no %= 12053
-        jy = 979 + 33 * n53 + 4 * (day_no // 1461)
-        day_no %= 1461
-        if day_no >= 366:
-            jy += (day_no - 1) // 365
-            day_no = (day_no - 1) % 365
-        jm_days = [31, 31, 31, 31, 31, 31, 30, 30, 30, 30, 30, 29]
-        jm = 1
+        parts = dt_str.strip().split(" ")
+        y, m, d = map(int, parts[0].split("-"))
+        time_part = parts[1][:5] if len(parts) > 1 else ""
+
+        # الگوریتم استاندارد (بر اساس jdf.scr.ir)
+        g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+        gy = y - 1600
+        gm = m - 1
+        gd = d - 1
+
+        g_day_no = 365 * gy + (gy + 3) // 4 - (gy + 99) // 100 + (gy + 399) // 400
+        for i in range(gm):
+            g_day_no += g_d_m[i]
+        if gm > 1 and ((y % 4 == 0 and y % 100 != 0) or (y % 400 == 0)):
+            g_day_no += 1
+        g_day_no += gd
+
+        j_day_no = g_day_no - 79
+        j_np = j_day_no // 12053
+        j_day_no %= 12053
+        jy = 979 + 33 * j_np + 4 * (j_day_no // 1461)
+        j_day_no %= 1461
+        if j_day_no >= 366:
+            jy += (j_day_no - 1) // 365
+            j_day_no = (j_day_no - 1) % 365
+
+        j_month_days = [31, 31, 31, 31, 31, 31, 30, 30, 30, 30, 30, 29]
+        jm = 0
         for i in range(12):
-            if day_no < jm_days[i]:
+            if j_day_no < j_month_days[i]:
                 jm = i + 1
                 break
-            day_no -= jm_days[i]
-        jd = day_no + 1
-        return f"{jy}/{jm:02d}/{jd:02d} {dt.strftime('%H:%M')}"
-    except Exception as e:
-        return dt_str 
+            j_day_no -= j_month_days[i]
+        jd = j_day_no + 1
+
+        return f"{jy}/{jm:02d}/{jd:02d} {time_part}".strip()
+    except Exception:
+        return dt_str  
 
 def main():
     init_db()
@@ -4537,5 +4542,4 @@ def main():
 
 
 if __name__ == "__main__":
-    print("TEST:", _to_jalali("2026-12-20 15:30:00"))
-    # main()  ← موقتاً کامنت کنید
+    main()
