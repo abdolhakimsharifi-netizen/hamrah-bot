@@ -4525,7 +4525,7 @@ async def show_ad_search_options(message, city: str):
     )
 
 async def render_ad_search_results(message, context, mode: str, page: int = 0, edit: bool = False):
-    """نمایش ده آگهی در هر صفحه؛ صفحه‌بندی با ویرایش همان پیام."""
+    """نمایش مرتب ۱۰ آگهی؛ هر آگهی با دکمه‌ای به نام خود آگهی باز می‌شود."""
     per_page = 10
     city = context.user_data.get("ad_search_city", "")
     query = context.user_data.get("ad_search_query_text", "") if mode == "query" else ""
@@ -4536,71 +4536,97 @@ async def render_ad_search_results(message, context, mode: str, page: int = 0, e
         params.extend([f"%{query}%"] * 4)
 
     with db_conn() as db:
-        total = db.execute(f"SELECT COUNT(*) AS c FROM ads WHERE {where}", tuple(params)).fetchone()["c"]
+        total = db.execute(
+            f"SELECT COUNT(*) AS c FROM ads WHERE {where}", tuple(params)
+        ).fetchone()["c"]
         ads = db.execute(
-            f"SELECT * FROM ads WHERE {where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM ads WHERE {where} "
+            "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
             tuple(params + [per_page, page * per_page]),
         ).fetchall()
 
     if not ads:
-        no_result = (f"هیچ آگهی‌ای با «{query}» در «{city}» پیدا نشد."
-                     if mode == "query" else f"هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
+        no_result = (
+            f"هیچ آگهی‌ای با «{query}» در «{city}» پیدا نشد."
+            if mode == "query" else f"هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد."
+        )
+        markup = InlineKeyboardMarkup([[InlineKeyboardButton(
+            "بازگشت به منوی اصلی", callback_data="main_menu"
+        )]])
         if edit:
             try:
-                await message.edit_text(no_result, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")]]))
-            except Exception:
-                await message.reply_text(no_result)
+                await message.edit_text(no_result, reply_markup=markup)
+            except Exception as exc:
+                if "Message is not modified" not in str(exc):
+                    await message.reply_text(no_result, reply_markup=markup)
         else:
-            await message.reply_text(no_result)
+            await message.reply_text(no_result, reply_markup=markup)
         return
 
     pages = (total + per_page - 1) // per_page
-    heading = (f"آگهی‌های «{city}» با عبارت «{query}»" if mode == "query" else f"همه آگهی‌های «{city}»")
-    lines = [f"{heading} | صفحه {page + 1} از {pages}\n"]
+    heading = (
+        f"📍 آگهی‌های شهر {html.escape(str(city))} با عبارت «{html.escape(str(query))}»"
+        if mode == "query" else f"📍 آگهی‌های شهر {html.escape(str(city))}"
+    )
+    lines = [f"{heading}\n🕒 جدیدترین آگهی‌ها | صفحه {page + 1} از {pages}\n"]
     buttons = []
+
     for number, ad in enumerate(ads, start=page * per_page + 1):
         title = (ad["title"] or "بدون عنوان").strip()
-        title = title if len(title) <= 30 else title[:29] + "…"
+        title_short = title if len(title) <= 30 else title[:29] + "…"
         neighborhood = (ad["neighborhood"] or "").strip()
-        neighborhood = neighborhood if len(neighborhood) <= 15 else neighborhood[:14] + "…"
+        neighborhood_short = neighborhood if len(neighborhood) <= 15 else neighborhood[:14] + "…"
         price = (ad["price"] or "توافقی").strip()
-        price = price if len(price) <= 15 else price[:14] + "…"
+        price_short = price if len(price) <= 15 else price[:14] + "…"
         desc = " ".join((ad["description"] or "").split())
-        desc = desc if len(desc) <= 45 else desc[:44] + "…"
-        date_fa = _to_jalali_date(ad["created_at"])
-        lines.append(f"{number}. {title} | {price}\n   {desc or 'بدون توضیح'}" + (f" | {neighborhood}" if neighborhood else "") + f" | {date_fa}\n")
-        buttons.append([InlineKeyboardButton(f"مشاهده آگهی {number}", callback_data=f"view_ad_search_detail:{ad['id']}")])
+        desc_short = desc if len(desc) <= 45 else desc[:44] + "…"
 
-    nav = []
-    if page > 0:
-        nav.append(InlineKeyboardButton("قبلی", callback_data=f"ad_search_results_page:{page - 1}" if mode == "query" else f"ad_search_all_page:{city}:{page - 1}"))
+        lines.append(
+            f"<b>{number}. {html.escape(title_short)}</b>\n"
+            + (f"📍 {html.escape(neighborhood_short)}\n" if neighborhood_short else f"📍 {html.escape(str(city))}\n")
+            + f"💰 {html.escape(price_short)}\n"
+            + f"{html.escape(desc_short or 'بدون توضیحات')}\n"
+        )
+        # در تلگرام متن پیام معمولی کلیک‌پذیر نیست؛ دکمه دقیقاً نام همان آگهی را دارد.
+        button_title = f"{number}. {title_short}"
+        if len(button_title) > 64:
+            button_title = button_title[:63] + "…"
+        buttons.append([InlineKeyboardButton(
+            button_title, callback_data=f"view_ad_search_detail:{ad['id']}"
+        )])
+
     if (page + 1) * per_page < total:
-        nav.append(InlineKeyboardButton("ادامه", callback_data=f"ad_search_results_page:{page + 1}" if mode == "query" else f"ad_search_all_page:{city}:{page + 1}"))
-    if nav:
-        buttons.append(nav)
-    buttons.append([InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")])
+        buttons.append([InlineKeyboardButton(
+            "ادامه آگهی‌ها ←",
+            callback_data=(f"ad_search_results_page:{page + 1}" if mode == "query"
+                           else f"ad_search_all_page:{city}:{page + 1}")
+        )])
+
     context.user_data["ad_search_mode"] = mode
     context.user_data["ad_search_page"] = page
     text_out = "\n".join(lines)
     markup = InlineKeyboardMarkup(buttons)
     if edit:
         try:
-            await message.edit_text(text_out, reply_markup=markup)
+            await message.edit_text(text_out, reply_markup=markup, parse_mode="HTML")
         except Exception as exc:
-            # پیام تغییری نکرده باشد، نیازی به ارسال پیام تازه نیست.
             if "Message is not modified" not in str(exc):
                 raise
     else:
-        await message.reply_text(text_out, reply_markup=markup)
+        await message.reply_text(text_out, reply_markup=markup, parse_mode="HTML")
 
 
 async def show_ad_search_detail(message, context, ad_id: int):
+    """نمایش جزئیات آگهی و امکان بازگشت به همان صفحه نتایج."""
     with db_conn() as db:
         ad = db.execute(
-            "SELECT a.*, u.name AS user_name FROM ads a LEFT JOIN users u ON a.user_id=u.id WHERE a.id=? AND a.status='approved'",
+            "SELECT a.*, u.name AS user_name FROM ads a LEFT JOIN users u ON a.user_id=u.id "
+            "WHERE a.id=? AND a.status='approved'",
             (ad_id,),
         ).fetchone()
-        photos = db.execute("SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)).fetchall()
+        photos = db.execute(
+            "SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)
+        ).fetchall()
     if not ad:
         return await message.reply_text("آگهی پیدا نشد یا دیگر در دسترس نیست.")
 
@@ -4617,24 +4643,33 @@ async def show_ad_search_detail(message, context, ad_id: int):
         f"✈️ تلگرام: {ad['contact_telegram'] or '—'}\n"
         f"📅 تاریخ ثبت: {date_fa}"
     )
-    kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به فهرست آگهی‌ها", callback_data="ad_search_back_to_results")]])
-    await message.reply_text(detail_text, reply_markup=kb)
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton(
+        "🔙 بازگشت به فهرست آگهی‌ها", callback_data="ad_search_back_to_results"
+    )]])
+    try:
+        await message.edit_text(detail_text, reply_markup=kb)
+    except Exception as exc:
+        if "Message is not modified" not in str(exc):
+            await message.reply_text(detail_text, reply_markup=kb)
+
     photo_ids = [row["file_id"] for row in photos]
     if len(photo_ids) == 1:
         await message.reply_photo(photo=photo_ids[0])
     elif len(photo_ids) > 1:
         from telegram import InputMediaPhoto
-        await message.reply_media_group([InputMediaPhoto(media=photo_id) for photo_id in photo_ids])
+        await message.reply_media_group([
+            InputMediaPhoto(media=photo_id) for photo_id in photo_ids
+        ])
     else:
         await message.reply_text("📷 این آگهی عکسی ندارد.")
 
 
 async def search_all_ads_by_city(message, city: str, page: int = 0):
     """سازگاری با فراخوانی‌های قدیمی داخل همین فایل."""
-    # مسیر اصلی از render_ad_search_results استفاده می‌کند.
     class _ContextProxy:
         user_data = {"ad_search_city": city, "ad_search_mode": "all", "ad_search_query_text": ""}
     await render_ad_search_results(message, _ContextProxy(), "all", page, edit=False)
+
 
 def _to_jalali(dt_str: str) -> str:
     """تبدیل تاریخ میلادی (YYYY-MM-DD HH:MM:SS) به شمسی - الگوریتم استاندارد"""
