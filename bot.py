@@ -4518,8 +4518,8 @@ async def admin_message_user_start(update: Update, context: ContextTypes.DEFAULT
 
 async def show_ad_search_options(message, city: str):
     kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔍 نام کالا، خدمات یا تخصص را بنویس", callback_data="ad_search_by_name")],
-        [InlineKeyboardButton("📚 همه آگهی‌های این شهر (جدید به قدیم)", callback_data=f"ad_search_all:{city}")],
+        [InlineKeyboardButton("جستجو در میان آگهی‌ها", callback_data="ad_search_by_name")],
+        [InlineKeyboardButton("همه آگهی‌ها", callback_data=f"ad_search_all:{city}")],
         [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="main_menu")],
     ])
     await message.reply_text(
@@ -4528,7 +4528,7 @@ async def show_ad_search_options(message, city: str):
     )
 
 async def search_all_ads_by_city(message, city: str, page: int = 0):
-    per_page = 10
+    per_page = 20
     with db_conn() as db:
         total = db.execute(
             "SELECT COUNT(*) as c FROM ads WHERE status='approved' AND city=?",
@@ -4541,11 +4541,10 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
         ).fetchall()
 
     if not ads:
-        await message.reply_text(f"هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
+        await message.reply_text(f"📭 هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
         return
 
     header = f"آگهی‌های «{city}» - صفحه {page + 1} از {(total - 1) // per_page + 1}"
-   
     buttons = []
     for i, ad in enumerate(ads, start=page * per_page + 1):
         title = (ad['title'] or 'بدون عنوان')[:22]
@@ -4556,8 +4555,6 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
         neighborhood = (ad['neighborhood'] or '')[:15]
         date_fa = _to_jalali_date(ad['created_at'])
 
-        # خط اول: شماره | عنوان | قیمت
-        # خط دوم: توضیحات | محله | تاریخ
         line2_parts = [desc or 'بدون توضیح']
         if neighborhood:
             line2_parts.append(neighborhood)
@@ -4570,11 +4567,12 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
             label,
             callback_data=f"view_ad_photos:{ad['id']}"
         )])
+
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("قبلی", callback_data=f"ad_search_all_page:{city}:{page - 1}"))
     if (page + 1) * per_page < total:
-        nav.append(InlineKeyboardButton("بعدی", callback_data=f"ad_search_all_page:{city}:{page + 1}"))
+        nav.append(InlineKeyboardButton("ادامه", callback_data=f"ad_search_all_page:{city}:{page + 1}"))
     if nav:
         buttons.append(nav)
 
