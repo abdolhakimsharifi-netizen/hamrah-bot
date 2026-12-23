@@ -1068,24 +1068,39 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ).fetchall()
         if not ads:
             await update.message.reply_text(
-                f"هیچ آگهی‌ای با «{query}» در «{city}» پیدا نشد.\n"
-                "عبارت دیگری بنویسید یا از منوی اصلی استفاده کنید."
+                f"هیچ آگهی‌ای با «{query}» در «{city}» پیدا نشد."
             )
             return
-        await update.message.reply_text(f"🔎 {len(ads)} آگهی با «{query}» در «{city}» پیدا شد:")
-        for ad in ads:
-            text_msg = (
-                f"📢 آگهی #{ad['id']}\n"
-                f"📝 {ad['title']}\n"
-                f"📂 {ad['category']} → {ad['subcategory']}\n"
-                f"💰 {ad['price']}\n"
-                f"📍 {ad['city']}\n"
-                f"🗓 {_to_jalali(ad['created_at'])}"
+
+        # همه آگهی‌ها در یک پیام واحد (بدون اسکرول به آخر)
+        lines = [f"آگهی‌های «{city}» با «{query}»:\n"]
+        for i, ad in enumerate(ads, start=1):
+            title = (ad['title'] or 'بدون عنوان')[:25]
+            price = (ad['price'] or 'توافقی')[:12]
+            desc = (ad['description'] or '').replace('\n', ' ').strip()
+            if len(desc) > 25:
+                desc = desc[:22] + '...'
+            neighborhood = (ad['neighborhood'] or '')[:15]
+            date_fa = _to_jalali_date(ad['created_at'])
+            lines.append(
+                f"{i}. {title} | {price}\n"
+                f"   {desc or 'بدون توضیح'}"
+                + (f" | {neighborhood}" if neighborhood else "")
+                + f" | {date_fa}\n"
             )
-            kb = InlineKeyboardMarkup([
-                [InlineKeyboardButton("👁 مشاهده کامل", callback_data=f"view_ad_photos:{ad['id']}")]
-            ])
-            await update.message.reply_text(text_msg, reply_markup=kb)
+        full_text = "\n".join(lines)
+
+        if len(full_text) > 4000:
+            mid = full_text[:3500].rfind("\n\n")
+            if mid == -1:
+                mid = 3500
+            await update.message.reply_text(full_text[:mid])
+            await update.message.reply_text(full_text[mid:])
+        else:
+            await update.message.reply_text(full_text)
+
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("بازگشت به منوی اصلی", callback_data="main_menu")]])
+        await update.message.reply_text("برای دیدن عکس و جزئیات هر آگهی، از بخش «همه آگهی‌ها» استفاده کنید یا روی آگهی مورد نظر بزنید:", reply_markup=kb)
         context.user_data["flow"] = None
         return
 
@@ -4541,7 +4556,7 @@ async def search_all_ads_by_city(message, city: str, page: int = 0):
         ).fetchall()
 
     if not ads:
-        await message.reply_text(f"📭 هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
+        await message.reply_text(f"هیچ آگهی تأییدشده‌ای در «{city}» یافت نشد.")
         return
 
     header = f"آگهی‌های «{city}» - صفحه {page + 1} از {(total - 1) // per_page + 1}"
