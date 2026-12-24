@@ -728,11 +728,14 @@ async def show_portfolio(message, user_id: int):
 
 
 def _ad_preview(d: dict) -> str:
+    city = d.get('ad_city', '')
+    neighborhood = d.get('ad_neighborhood', '')
+    location = f"{city} - {neighborhood}" if neighborhood else city
     return (
         f"📋 پیش‌نمایش آگهی:\n\n"
         f"عنوان: {d.get('ad_title', '')}\n"
         f"دسته: {d.get('ad_category', '')} - {d.get('ad_subcategory', '')}\n"
-        f"شهر: {d.get('ad_city', '')}\n"
+        f"شهر/محله: {location}\n"
         f"قیمت: {d.get('ad_price', '')}\n"
         f"توضیحات: {d.get('ad_description', '')}\n"
         f"📞 تماس: {d.get('ad_phone', '') or 'ثبت نشده'}\n"
@@ -2189,7 +2192,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"📄 توضیحات: {ad['description']}\n"
             f"📂 دسته: {ad['category']} → {ad['subcategory']}\n"
             f"💰 قیمت: {ad['price']}\n"
-            f"📍 شهر: {ad['city']}\n"
+            f"📍 شهر: {ad['city']}" + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "") + "\n"
             f"📞 تماس: {ad['contact_phone'] or '—'}\n"
             f"✈️ تلگرام: {ad['contact_telegram'] or '—'}\n"
             f"📅 تاریخ ثبت: {date_fa}"
@@ -2797,24 +2800,22 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         city_name = context.user_data.get("ad_city_manual", "").strip()
         if not city_name:
             return await q.message.reply_text("❌ شهر مشخص نشد. لطفاً دوباره امتحان کنید.")
-        
+
         context.user_data["ad_city"] = city_name
         context.user_data["flow"] = "ad_neighborhood"
-        
-        # 👇 ارسال درخواست به ادمین برای ثبت شهر در دیتابیس
+
+        # ارسال درخواست به ادمین اگر شهر جدید باشد
         with db_conn() as db:
             exists = db.execute(
                 "SELECT 1 FROM catalog_cities WHERE name=?",
                 (city_name,),
             ).fetchone()
-            
             if not exists:
                 cur = db.execute(
                     "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
                     (uid, "city", "", "", city_name),
                 )
                 req_id = cur.lastrowid
-                
                 if ADMIN_ID:
                     try:
                         await context.bot.send_message(
@@ -2826,16 +2827,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         )
                     except Exception:
                         logger.exception("admin notify failed")
-        
-        # 👇 ادغام دو پیام در یک پیام
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_phone")]]
-        if user and user["phone"]:
-            buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
-        
+
         await q.message.reply_text(
             f"✅ شهر «{city_name}» ثبت شد.\n\n"
-            f"شماره تماس خود را وارد کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
+            f"نام محله را بنویسید (حداکثر ۲۰ کاراکتر):"
         )
         return
 
@@ -2848,31 +2843,30 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["ad_city"] = chosen_city
         context.user_data["flow"] = "ad_neighborhood"
         context.user_data.pop("last_choices", None)
-        
-        # 👇 ادغام دو پیام در یک پیام
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_phone")]]
-        if user and user["phone"]:
-            buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user['phone']}", callback_data="use_my_ad_phone")])
-        
+
         await q.message.reply_text(
             f"✅ شهر «{chosen_city}» ثبت شد.\n\n"
-            f"شماره تماس خود را وارد کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
+            f"نام محله را بنویسید (حداکثر ۲۰ کاراکتر):"
         )
         return
     if data == "skip_ad_phone":
         context.user_data["ad_phone"] = ""
         context.user_data["flow"] = "ad_telegram"
-        # دکمه «مایل نیستم» حذف شد چون باید حداقل یک راه ارتباطی (آیدی تلگرام) وجود داشته باشد
         buttons = []
         if q.from_user.username:
-            buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_ad_telegram")])
-        await q.message.reply_text(
-            "چون شماره تلفن را ثبت نکردید، لطفاً آیدی تلگرام خود را وارد کنید:",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
+            buttons.append([InlineKeyboardButton(
+                f"ثبت آیدی من: @{q.from_user.username}",
+                callback_data="use_my_ad_telegram"
+            )])
+            await q.message.reply_text(
+                "چون شماره تلفن را ثبت نکردید، لطفاً آیدی تلگرام خود را وارد کنید:",
+                reply_markup=InlineKeyboardMarkup(buttons),
+            )
+        else:
+            await q.message.reply_text(
+                "چون شماره تلفن را ثبت نکردید و آیدی تلگرام هم ندارید، لطفاً آیدی تلگرام خود را به‌صورت دستی وارد کنید (مثلاً @username) یا بنویسید «ندارم»:"
+            )
         return
-
     if data == "use_my_ad_phone":
         context.user_data["ad_phone"] = user["phone"] if user else ""
         context.user_data["flow"] = "ad_telegram"
