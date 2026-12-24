@@ -2933,6 +2933,9 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
         if ADMIN_ID:
+            city = d.get('ad_city', '') or ''
+            neighborhood = d.get('ad_neighborhood', '') or ''
+            location = f"{city} - {neighborhood}" if neighborhood else city
             admin_text = (
                 f"📢 <b>آگهی جدید برای تأیید</b>\n\n"
                 f"🆔 <code>{ad_id}</code>\n"
@@ -2941,7 +2944,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📝 {html.escape(d.get('ad_title',''))}\n"
                 f"📄 {html.escape(d.get('ad_description',''))}\n"
                 f"💰 {html.escape(d.get('ad_price',''))}\n"
-                f"📍 {html.escape(d.get('ad_city',''))}\n"
+                f"📍 {html.escape(location)}\n"
                 f"📞 {html.escape(ad_phone or 'ثبت نشده')}\n"
                 f"✈️ {html.escape(ad_telegram or 'ثبت نشده')}\n"
             )
