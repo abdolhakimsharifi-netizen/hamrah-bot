@@ -1351,6 +1351,107 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # ==========================================
     # ۴. ثبت آگهی (دیوار)
     # ==========================================
+        # ---------- آگهی استخدام از مسیر دیوار ----------
+    if flow == "ad_job_title":
+        context.user_data["job_title"] = text[:120]
+        context.user_data["flow"] = "ad_job_description"
+        await update.message.reply_text(
+            "۲_ شرح کار و شرایط موردنیاز را بنویسید:"
+        )
+        return
+
+    if flow == "ad_job_description":
+        context.user_data["job_description"] = text[:2000]
+        context.user_data["flow"] = "ad_job_specialty"
+        await update.message.reply_text(
+            "۳_ تخصص مورد نیاز را دقیق بنویسید (مثلاً جوشکار آرگون):"
+        )
+        return
+
+    if flow == "ad_job_specialty":
+        query = text[:80]
+        matches = catalog_matches("specialties", "", "عمومی", query)
+        if query not in matches:
+            matches.insert(0, query)
+        context.user_data["last_choices"] = matches
+        context.user_data["flow"] = "ad_job_specialty_search"
+        await update.message.reply_text(
+            "لطفاً تخصص دقیق را از فهرست زیر انتخاب کنید:",
+            reply_markup=choices_keyboard("jobspec", matches),
+        )
+        return
+
+    if flow == "ad_job_specialty_search":
+        query = text[:80]
+        context.user_data["job_specialty"] = query
+        context.user_data["flow"] = "ad_job_city"
+        await update.message.reply_text(
+            f"تخصص «{query}» ثبت شد.\n\n۴_ آگهی برای کدام شهر است؟ (نام شهر را تایپ کنید)"
+        )
+        await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
+        return
+
+    if flow == "ad_job_city":
+        query = text[:80]
+        matches = (
+            catalog_matches("cities", "ایران", "", query)
+            + catalog_matches("cities", "افغانستان", "", query)
+        )
+        seen = set()
+        matches = [m for m in matches if not (m in seen or seen.add(m))]
+        if query not in matches:
+            matches.insert(0, query)
+        context.user_data["last_choices"] = matches
+        context.user_data["flow"] = "ad_job_city_search"
+        await update.message.reply_text(
+            "لطفاً شهر مورد نظر را انتخاب کنید:",
+            reply_markup=choices_keyboard("jobcity", matches),
+        )
+        return
+
+    if flow == "ad_job_city_search":
+        query = text[:80]
+        context.user_data["job_city"] = query
+        context.user_data["flow"] = "ad_job_count"
+        await update.message.reply_text(
+            f"شهر «{query}» ثبت شد.\n\n۵_ چند نفر نیروی کار نیاز داری؟ فقط عدد بنویسید:"
+        )
+        await request_catalog_addition(context, uid, "city", query)
+        return
+
+    if flow == "ad_job_count":
+        try:
+            count = int(text)
+            if not 1 <= count <= 1000:
+                raise ValueError
+        except ValueError:
+            await update.message.reply_text("لطفاً یک عدد بین ۱ تا ۱۰۰۰ وارد کن.")
+            return
+        context.user_data["job_count"] = count
+        context.user_data["flow"] = "ad_job_cooperation"
+        await update.message.reply_text("۶_ نوع همکاری چیست؟ روزمزد، پروژه‌ای یا دائمی؟")
+        return
+
+    if flow == "ad_job_cooperation":
+        context.user_data["job_cooperation"] = text[:50]
+        context.user_data["flow"] = "ad_job_wage"
+        await update.message.reply_text("۷_ دستمزد چقدر است؟ (مثلاً توافقی یا روزی ۱ میلیون)")
+        return
+
+    if flow == "ad_job_wage":
+        context.user_data["job_wage"] = text[:100]
+        context.user_data["flow"] = "ad_job_contact"
+        user_phone = user["phone"] if user and user["phone"] else ""
+        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_job_contact")]]
+        if user_phone:
+            buttons.append([InlineKeyboardButton(
+                f"ثبت شماره من: {user_phone}", callback_data="use_my_phone")])
+        await update.message.reply_text(
+            "شماره تماس خود را بنویسید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
+        return
+
     if flow == "ad_title":
         context.user_data["ad_title"] = text[:100]
         context.user_data["flow"] = "ad_description"
@@ -1448,7 +1549,11 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if flow == "job_title":
         context.user_data["job_title"] = text[:120]
         context.user_data["flow"] = "job_description"
-        await update.message.reply_text("شرح کار و شرایط موردنیاز را بنویسید:")
+        await q.message.reply_text(
+                "۱_ عنوان آگهی استخدام را بنویسید:\n"
+                "مثلاً: «استخدام جوشکار آرگون»، «استخدام منشی خانم»"
+            )
+
         return
 
     if flow == "job_description":
@@ -2773,11 +2878,19 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         idx = int(data.split(":")[1])
         cat = AD_CATEGORIES[idx]
         context.user_data["ad_category"] = cat
+
+        # ✅ اگر دسته «استخدام و کاریابی» انتخاب شد، مستقیم برو به مسیر آگهی استخدام
+        if "استخدام و کاریابی" in cat:
+            context.user_data["ad_subcategory"] = "استخدام و کاریابی"
+            context.user_data["flow"] = "job_title"
+            return
+
         if idx == len(AD_CATEGORIES) - 1 or "سایر" in cat:
             context.user_data["ad_subcategory"] = "سایر موارد"
             context.user_data["flow"] = "ad_title"
             await q.message.reply_text("عنوان آگهی خود را وارد کنید:")
             return
+
         context.user_data["flow"] = "ad_subcategory"
         await q.message.reply_text(
             f"دسته «{cat}» انتخاب شد. حالا زیردسته را انتخاب کنید:",
