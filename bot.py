@@ -1766,7 +1766,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["worker_search_city"] = query
         await update.message.reply_text(
             "لطفاً شهر مورد نظر را انتخاب کنید:",
-            reply_markup=worker_search_city_keyboard(matches),
+            reply_markup=worker_search_city_keyboard(matches, manual_query=query),
         )
         return
     
@@ -1895,18 +1895,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = user["id"]
 
     if data == "ignore":
-        return
-
-    if data == "pick:workersearchcity_manual":
-        chosen_city = context.user_data.get("worker_search_city", "")
-        if not chosen_city:
-            return await q.message.reply_text("شهر نامعتبر است؛ دوباره تلاش کن.")
-        # فقط اینجا درخواست افزودن به کاتالوگ ارسال شود
-        await request_catalog_addition(context, uid, "city", chosen_city)
-        # سپس همان منطق جستجو را اجرا کن (می‌توانید تابع مشترک بسازید)
-        specialty = (context.user_data.get("worker_specialty", "") or "").strip()
-        context.user_data["flow"] = None
-        # ... ادامه منطق جستجو (مثل pick:workersearchcity)
         return
 
     if data.startswith("admin_view_user:"):
@@ -3504,11 +3492,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         chosen_city = context.user_data.get("worker_search_city", "")
         if not chosen_city:
             return await q.message.reply_text("شهر نامعتبر است؛ دوباره تلاش کن.")
-        # فقط اینجا درخواست افزودن به کاتالوگ ارسال شود
+        # ارسال درخواست به ادمین
         await request_catalog_addition(context, uid, "city", chosen_city)
         specialty = (context.user_data.get("worker_specialty", "") or "").strip()
         context.user_data["flow"] = None
-        # ادامه جستجو (کد مشترک)
+        # ادامه جستجو (همان کد pick:workersearchcity)
         query_norm = norm(specialty)
         q_words = [w for w in query_norm.split() if len(w) >= 2]
         with db_conn() as db:
@@ -3530,7 +3518,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 t_norm = norm(w["title"] or "")
                 if not t_norm:
                     continue
-                t_words = set(t_norm.split())
                 if difflib.SequenceMatcher(None, query_norm, t_norm).ratio() >= 0.90:
                     workers.append(w["id"])
         workers = workers[:10]
