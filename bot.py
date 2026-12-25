@@ -624,12 +624,14 @@ def job_search_city_keyboard(cities):
     return InlineKeyboardMarkup(rows)
 
 
-def worker_search_city_keyboard(cities):
+def worker_search_city_keyboard(cities, manual_query=None):
     rows = []
     for i, c in enumerate(cities):
-        rows.append([InlineKeyboardButton(c, callback_data=f"pick:workersearchcity:{i}")])
+        if i == 0 and manual_query is not None:
+            rows.append([InlineKeyboardButton(c, callback_data="pick:workersearchcity_manual")])
+        else:
+            rows.append([InlineKeyboardButton(c, callback_data=f"pick:workersearchcity:{i}")])
     return InlineKeyboardMarkup(rows)
-
 
 def category_keyboard():
     return InlineKeyboardMarkup([
@@ -1760,15 +1762,14 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         matches = [m for m in matches if not (m in seen or seen.add(m))]
         if query not in matches:
             matches.insert(0, query)
-        await request_catalog_addition(context, uid, "city", query)
         context.user_data["last_choices"] = matches
-        context.user_data["flow"] = "worker_search_city_confirm"
+        context.user_data["worker_search_city"] = query
         await update.message.reply_text(
             "لطفاً شهر مورد نظر را انتخاب کنید:",
             reply_markup=worker_search_city_keyboard(matches),
         )
         return
-
+    
     if flow == "worker_search_city_confirm":
         query = text[:80]
         matches = (
@@ -1894,6 +1895,18 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = user["id"]
 
     if data == "ignore":
+        return
+
+    if data == "pick:workersearchcity_manual":
+        chosen_city = context.user_data.get("worker_search_city", "")
+        if not chosen_city:
+            return await q.message.reply_text("شهر نامعتبر است؛ دوباره تلاش کن.")
+        # فقط اینجا درخواست افزودن به کاتالوگ ارسال شود
+        await request_catalog_addition(context, uid, "city", chosen_city)
+        # سپس همان منطق جستجو را اجرا کن (می‌توانید تابع مشترک بسازید)
+        specialty = (context.user_data.get("worker_specialty", "") or "").strip()
+        context.user_data["flow"] = None
+        # ... ادامه منطق جستجو (مثل pick:workersearchcity)
         return
 
     if data.startswith("admin_view_user:"):
@@ -3486,6 +3499,56 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
         return
 
+        # ---------- حالت دستی (شهر تایپ‌شده توسط کاربر) ----------
+    if data == "pick:workersearchcity_manual":
+        chosen_city = context.user_data.get("worker_search_city", "")
+        if not chosen_city:
+            return await q.message.reply_text("شهر نامعتبر است؛ دوباره تلاش کن.")
+        # فقط اینجا درخواست افزودن به کاتالوگ ارسال شود
+        await request_catalog_addition(context, uid, "city", chosen_city)
+        specialty = (context.user_data.get("worker_specialty", "") or "").strip()
+        context.user_data["flow"] = None
+        # ادامه جستجو (کد مشترک)
+        query_norm = norm(specialty)
+        q_words = [w for w in query_norm.split() if len(w) >= 2]
+        with db_conn() as db:
+            all_workers = db.execute(
+                "SELECT DISTINCT u.id, s.title FROM users u "
+                "JOIN specialties s ON s.user_id=u.id "
+                "WHERE lower(u.city)=lower(?) "
+                "AND u.name != '' AND u.role = 'worker'",
+                (chosen_city,),
+            ).fetchall()
+        workers = []
+        for w in all_workers:
+            t_norm = norm(w["title"] or "")
+            t_words = set(t_norm.split())
+            if t_norm == query_norm or (q_words and all(qw in t_words for qw in q_words)):
+                workers.append(w["id"])
+        if not workers and q_words:
+            for w in all_workers:
+                t_norm = norm(w["title"] or "")
+                if not t_norm:
+                    continue
+                t_words = set(t_norm.split())
+                if difflib.SequenceMatcher(None, query_norm, t_norm).ratio() >= 0.90:
+                    workers.append(w["id"])
+        workers = workers[:10]
+        if not workers:
+            await q.message.reply_text(
+                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
+                reply_markup=main_keyboard(tg_uid),
+            )
+            return
+        await q.message.reply_text(
+            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
+        )
+        for wid in workers:
+            await send_profile(q.message, wid, owner_view=False)
+        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
+        return
+
+    # ---------- حالت کاتالوگ (شهر از لیست) ----------
     if data.startswith("pick:workersearchcity:"):
         idx = int(data.split(":")[2])
         values = context.user_data.get("last_choices", [])
@@ -3519,10 +3582,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 t_norm = norm(w["title"] or "")
                 if not t_norm:
                     continue
-                t_words = set(t_norm.split())
-                if all(qw in t_words for qw in q_words):
-                    workers.append(w["id"])
-                    continue
                 if difflib.SequenceMatcher(None, query_norm, t_norm).ratio() >= 0.90:
                     workers.append(w["id"])
 
@@ -3542,22 +3601,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await send_profile(q.message, wid, owner_view=False)
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
         return
-    # ---------- تکمیل جریان آگهی استخدام ----------
-    if data == "skip_job_contact":
-        context.user_data["job_contact"] = ""
-        context.user_data["flow"] = "job_telegram"
-        # دکمه «مایل نیستم» حذف شد
-        buttons = []
-        if q.from_user.username:
-            buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_telegram")])
-        else:
-            buttons.append([InlineKeyboardButton(f"ثبت آیدی من (ID: {tg_uid})", callback_data="use_my_telegram")])
-        await q.message.reply_text(
-            "چون شماره تلفن را ثبت نکردید، لطفاً آیدی تلگرام خود را وارد کنید:",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
-        return
-
     if data == "use_my_phone":
         context.user_data["job_contact"] = user["phone"] if user else ""
         context.user_data["flow"] = "job_telegram"
