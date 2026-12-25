@@ -1785,6 +1785,12 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    if flow == "worker_search_city_confirm":
+        await update.message.reply_text(
+            "لطفاً از لیست شهرهای بالا، شهر مورد نظر را انتخاب کنید:"
+        )
+        return    
+
     # ==========================================
     # ۷. نمونه‌کار
     # ==========================================
