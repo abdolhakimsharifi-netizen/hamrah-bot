@@ -1541,7 +1541,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if flow == "ad_phone":
         phone = text.replace(" ", "").replace("-", "")
         if not re.fullmatch(r"\+?\d{8,15}", phone):
-            await update.message.reply_text("شماره معتبر وارد کنید (فقط رقم).")
+            await update.message.reply_text("شماره معتبر وارد کنید (فقط رقم، ۸ تا ۱۵ رقم).")
             return
         context.user_data["ad_phone"] = phone
         context.user_data["flow"] = "ad_telegram"
@@ -2100,6 +2100,64 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"زیردسته «{subcategory}» انتخاب شد.\n\nعنوان آگهی را وارد کنید:"
         )
         return
+
+    if data == "use_my_ad_telegram":
+        username = f"@{q.from_user.username}" if q.from_user.username else ""
+        context.user_data["ad_telegram"] = username
+        context.user_data["flow"] = "ad_photo"
+        await q.message.reply_text(
+            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
+            ]]),
+        )
+        return
+
+    if data == "skip_ad_telegram":
+        context.user_data["ad_telegram"] = ""
+        context.user_data["flow"] = "ad_photo"
+        await q.message.reply_text(
+            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
+            ]]),
+        )
+        return    
+
+        # ---------- ثبت شماره تماس پیش‌فرض کاربر برای آگهی ----------
+    if data == "use_my_ad_phone":
+        phone = user["phone"] if user and user["phone"] else ""
+        if not phone:
+            return await q.message.reply_text("شماره‌ای در پروفایل شما ثبت نشده است.")
+        context.user_data["ad_phone"] = phone
+        context.user_data["flow"] = "ad_telegram"
+        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_telegram")]]
+        if q.from_user.username:
+            buttons.append([InlineKeyboardButton(
+                f"ثبت آیدی من: @{q.from_user.username}",
+                callback_data="use_my_ad_telegram",
+            )])
+        await q.message.reply_text(
+            "شماره تماس ثبت شد.\n\nآیدی تلگرام خود را وارد کنید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
+        return
+
+    # ---------- رد کردن شماره تماس در آگهی ----------
+    if data == "skip_ad_phone":
+        context.user_data["ad_phone"] = ""
+        context.user_data["flow"] = "ad_telegram"
+        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_telegram")]]
+        if q.from_user.username:
+            buttons.append([InlineKeyboardButton(
+                f"ثبت آیدی من: @{q.from_user.username}",
+                callback_data="use_my_ad_telegram",
+            )])
+        await q.message.reply_text(
+            "شماره تماس ثبت نشد.\n\nآیدی تلگرام خود را وارد کنید (اختیاری):",
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
+        return    
 
     # ---------- بازگشت به دسته‌بندی‌ها ----------
     if data == "back_to_ad_categories":
