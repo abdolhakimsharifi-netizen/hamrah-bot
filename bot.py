@@ -1428,10 +1428,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("لطفاً یک عدد بین ۱ تا ۱۰۰۰ وارد کن.")
             return
         context.user_data["job_count"] = count
-        context.user_data["flow"] = "ad_job_cooperation"
+        context.user_data["flow"] = "job_cooperation"
         await update.message.reply_text("۶_ نوع همکاری چیست؟ روزمزد، پروژه‌ای یا دائمی؟")
         return
-
+        
     if flow == "ad_job_cooperation":
         context.user_data["job_cooperation"] = text[:50]
         context.user_data["flow"] = "ad_job_wage"
@@ -1440,7 +1440,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if flow == "ad_job_wage":
         context.user_data["job_wage"] = text[:100]
-        context.user_data["flow"] = "ad_job_contact"
+        context.user_data["flow"] = "job_contact"
         user_phone = user["phone"] if user and user["phone"] else ""
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_job_contact")]]
         if user_phone:
