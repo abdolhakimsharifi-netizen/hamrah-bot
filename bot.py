@@ -1733,8 +1733,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # 👇 اضافه کنید
         await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
         if matches:
-            ...
-        if matches:
             context.user_data["flow"] = "job_search_specialty"
             await update.message.reply_text(
                 "تخصص موردنظرت را انتخاب کن:",
@@ -1752,7 +1750,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["last_choices"] = matches
         # 👇 اضافه کنید
         await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
-        ...
         if matches:
             await update.message.reply_text(
                 "تخصص موردنظرت را انتخاب کن",
@@ -2195,7 +2192,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data.startswith("admin_view_ad:"):
         logger.info("=== admin_view_ad called: data=%s", data)
-        ...
         if tg_uid != ADMIN_ID:
             return await q.message.reply_text("⛔ دسترسی ندارید.")
         ad_id = int(data.split(":")[1])
@@ -2465,6 +2461,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             await q.message.reply_text(text)
         return  
+    
     
     if data.startswith("admin_msg_user:"):
         if tg_uid != ADMIN_ID:
