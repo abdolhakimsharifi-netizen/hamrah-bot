@@ -2019,9 +2019,22 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ).fetchall()
         if not ad:
             return await q.message.reply_text("آگهی پیدا نشد.")
+
         date_fa = _to_jalali(ad['created_at'])
         location = ad['city'] + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "")
-        text = (
+
+        # --- caption کوتاه برای عکس (حداکثر ۱۰۲۴ کاراکتر) ---
+        short_caption = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"📝 {ad['title']}\n"
+            f"📂 {ad['category']} → {ad['subcategory']}\n"
+            f"💰 {ad['price']} | 📍 {location}"
+        )
+        if len(short_caption) > 1000:
+            short_caption = short_caption[:1000] + "…"
+
+        # --- متن کامل برای پیام متنی ---
+        full_text = (
             f"📢 آگهی #{ad['id']}\n"
             f"📝 عنوان: {ad['title']}\n"
             f"📄 توضیحات: {ad['description']}\n"
@@ -2032,31 +2045,40 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"✈️ تلگرام: {ad['contact_telegram'] or '—'}\n"
             f"📅 تاریخ ثبت: {date_fa}"
         )
+        if len(full_text) > 4000:
+            full_text = full_text[:4000] + "\n…"
+
         photo_ids = [p["file_id"] for p in photos]
+
         if not photo_ids:
-            await q.message.reply_text(text + "\n\n📷 این آگهی عکسی ندارد.")
+            await q.message.reply_text(full_text + "\n\n📷 این آگهی عکسی ندارد.")
             return
-        if len(photo_ids) == 1:
-            try:
-                await q.message.reply_photo(photo=photo_ids[0], caption=text)
-            except Exception as e:
-                logger.error("reply_photo failed: %s", e)
-                await q.message.reply_text(text + "\n\n⚠️ عکس قابل نمایش نیست.")
-            return
+
+        # ارسال عکس اول با caption کوتاه
         try:
-            await q.message.reply_photo(photo=photo_ids[0], caption=text)
+            await q.message.reply_photo(photo=photo_ids[0], caption=short_caption)
         except Exception as e:
-            logger.error("reply_photo first failed: %s", e)
-            await q.message.reply_text(text)
+            logger.error("reply_photo failed: %s", e)
+            # fallback: فقط متن
+            await q.message.reply_text(full_text)
             return
+
+        # ارسال بقیه عکس‌ها بدون caption
         for pid in photo_ids[1:]:
             try:
                 await q.message.reply_photo(photo=pid)
             except Exception as e:
                 logger.error("reply_photo rest failed: %s", e)
                 break
+
+        # ارسال متن کامل (تا کاربر جزئیات کامل را ببیند)
+        try:
+            await q.message.reply_text(full_text)
+        except Exception as e:
+            logger.error("send full text failed: %s", e)
+
         return
-        # ---------- رد کردن عکس آگهی و رفتن به پیش‌نمایش ----------
+            # ---------- رد کردن عکس آگهی و رفتن به پیش‌نمایش ----------
     if data == "ad_skip_photo":
         context.user_data["flow"] = "ad_confirm"
         preview = _ad_preview(context.user_data)
