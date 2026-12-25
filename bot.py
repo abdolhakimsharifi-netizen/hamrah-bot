@@ -2879,10 +2879,14 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         cat = AD_CATEGORIES[idx]
         context.user_data["ad_category"] = cat
 
-        # ✅ اگر دسته «استخدام و کاریابی» انتخاب شد، مستقیم برو به مسیر آگهی استخدام
+        # ✅ اگر دسته «استخدام و کاریابی» انتخاب شد، مستقیم به مسیر آگهی استخدام برو
         if "استخدام و کاریابی" in cat:
             context.user_data["ad_subcategory"] = "استخدام و کاریابی"
             context.user_data["flow"] = "job_title"
+            await q.message.reply_text(
+                "۱_ عنوان آگهی استخدام را بنویسید:\n"
+                "مثلاً: «استخدام جوشکار آرگون»، «استخدام منشی خانم»"
+            )
             return
 
         if idx == len(AD_CATEGORIES) - 1 or "سایر" in cat:
