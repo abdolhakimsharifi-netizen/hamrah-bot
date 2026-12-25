@@ -3494,57 +3494,57 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if idx < 0 or idx >= len(values):
             return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen_city = values[idx]
-        specialty = context.user_data.get("worker_specialty", "")
+        specialty = (context.user_data.get("worker_specialty", "") or "").strip()
 
-        # پاک کردن flow در همان ابتدا تا هر پیام بعدی کاربر باعث اجرای دوباره نشود
+        # پاک کردن flow در همان ابتدا
         context.user_data.pop("flow", None)
 
-        with db_conn() as db:
-            # ۱. تطابق مستقیم
-            workers = db.execute(
-                "SELECT DISTINCT u.id FROM users u "
-                "JOIN specialties s ON s.user_id=u.id "
-                "WHERE lower(u.city)=lower(?) "
-                "AND lower(s.title) LIKE lower(?) "
-                "AND u.name != '' AND u.role = 'worker' "
-                "LIMIT 10",
-                (chosen_city, f"%{specialty}%"),
-            ).fetchall()
+        query_norm = norm(specialty)
+        q_words = [w for w in query_norm.split() if len(w) >= 2]
 
-            # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
-                        # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
-            if not workers:
+        with db_conn() as db:
+            # ۱. تطابق مستقیم: عنوان تخصص باید همه کلمات کلیدی را داشته باشد
+            workers = []
+            if q_words:
                 all_workers = db.execute(
-                    "SELECT DISTINCT u.id, u.name, s.title FROM users u "
+                    "SELECT DISTINCT u.id, s.title FROM users u "
                     "JOIN specialties s ON s.user_id=u.id "
                     "WHERE lower(u.city)=lower(?) "
                     "AND u.name != '' AND u.role = 'worker'",
                     (chosen_city,),
                 ).fetchall()
+                for w in all_workers:
+                    t_norm = norm(w["title"] or "")
+                    t_words = set(t_norm.split())
+                    # تطابق کامل یا همه کلمات کلیدی
+                    if t_norm == query_norm or (q_words and all(qw in t_words for qw in q_words)):
+                        workers.append({"id": w["id"]})
+            else:
+                workers = []
 
-                matched_specialties = catalog_matches("specialties", "", "", specialty, limit=10)
-                matched_set = set(norm(s) for s in matched_specialties)
-                query_norm = norm(specialty)
-
+            # ۲. اگر تطابق مستقیم پیدا نشد، فقط بر اساس شباهت کلمه‌ای/عددی دقیق
+            if not workers and q_words:
+                all_workers = db.execute(
+                    "SELECT DISTINCT u.id, s.title FROM users u "
+                    "JOIN specialties s ON s.user_id=u.id "
+                    "WHERE lower(u.city)=lower(?) "
+                    "AND u.name != '' AND u.role = 'worker'",
+                    (chosen_city,),
+                ).fetchall()
                 matched_ids = set()
                 for w in all_workers:
-                    title_norm = norm(w["title"] or "")
-                    if not title_norm:
+                    t_norm = norm(w["title"] or "")
+                    if not t_norm:
                         continue
-                    if title_norm in matched_set:
+                    t_words = set(t_norm.split())
+                    # شرط سخت‌گیرانه: همه کلمات کلیدی جستجو در عنوان کارگر باشد
+                    if all(qw in t_words for qw in q_words):
                         matched_ids.add(w["id"])
                         continue
-                    q_words = [x for x in query_norm.split() if len(x) >= 3]
-                    t_words = set(title_norm.split())
-                    if q_words and all(qw in t_words for qw in q_words):
+                    # یا شباهت خیلی بالا (فقط برای غلط تایپی)
+                    if difflib.SequenceMatcher(None, query_norm, t_norm).ratio() >= 0.90:
                         matched_ids.add(w["id"])
-                        continue
-                    if difflib.SequenceMatcher(None, query_norm, title_norm).ratio() >= 0.85:
-                        matched_ids.add(w["id"])
-
                 workers = [{"id": wid} for wid in list(matched_ids)[:10]]
-
-        context.user_data.pop("flow", None)
 
         if not workers:
             await q.message.reply_text(
@@ -3558,8 +3558,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
         for w in workers:
-            target_user_id = w["id"]
-            await send_profile(q.message, target_user_id, owner_view=False)
+            await send_profile(q.message, w["id"], owner_view=False)
 
         await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
         return
