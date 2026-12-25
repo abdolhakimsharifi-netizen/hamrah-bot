@@ -1772,6 +1772,12 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if flow == "worker_search_city_confirm":
+        await update.message.reply_text(
+            "لطفاً از لیست شهرهای بالا، شهر مورد نظر را انتخاب کنید:"
+        )
+        return
+
+    if flow == "worker_search_city_confirm":
         # این بلوک وقتی اجرا می‌شود که کاربر شهر را تایپ کند (نه از لیست انتخاب کند)
         # فقط پیام راهنما می‌فرستیم و flow را نگه می‌داریم
         await update.message.reply_text(
@@ -1886,6 +1892,42 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "ignore":
         return
+
+    if data.startswith("pick:workersearchcity:"):
+        idx = int(data.split(":")[2])
+        values = context.user_data.get("last_choices", [])
+        if idx < 0 or idx >= len(values):
+            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
+        chosen_city = values[idx]
+        specialty = context.user_data.get("worker_search_specialty", "").strip()
+
+        with db_conn() as db:
+            workers = db.execute(
+                "SELECT DISTINCT u.id FROM users u "
+                "JOIN specialties s ON s.user_id=u.id "
+                "WHERE lower(u.city)=lower(?) "
+                "AND lower(s.title)=lower(?) "
+                "AND u.name != '' AND u.role = 'worker' "
+                "LIMIT 10",
+                (chosen_city, specialty),
+            ).fetchall()
+
+        if not workers:
+            await q.message.reply_text(
+                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
+                reply_markup=main_keyboard(tg_uid),
+            )
+            context.user_data["flow"] = None
+            return
+
+        await q.message.reply_text(
+            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
+        )
+        for w in workers:
+            await send_profile(q.message, w["id"], owner_view=False)
+
+        context.user_data["flow"] = None
+        return        
 
     if data.startswith("admin_view_user:"):
         if tg_uid != ADMIN_ID:
