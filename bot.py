@@ -655,7 +655,6 @@ def profile_edit_keyboard():
          InlineKeyboardButton("🖼 افزودن نمونه‌کار", callback_data="profile_add_sample")],
         [InlineKeyboardButton("🗂 مدیریت نمونه‌کارها", callback_data="portfolio_manage"),
          InlineKeyboardButton("📄 پیش نمایش رزومه", callback_data="preview_resume")],
-        [InlineKeyboardButton("📢 مدیریت آگهی‌های من", callback_data="user_ads_menu")], # ← خط جدید
         [InlineKeyboardButton("🏠 منوی اصلی", callback_data="main_menu")]
     ])
 
@@ -835,17 +834,20 @@ async def send_profile(message, user_id: int, owner_view: bool = False):
 
     # 👇 ساخت دکمه‌ها بر اساس حالت نمایش 👇
     if owner_view:
-        # صاحب پروفایل: ۳ دکمه در یک ردیف
-        keyboard = [[
-            InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"),
-            InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"),
-            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")
-        ]]
+        keyboard = [
+            [
+                InlineKeyboardButton("🏠 منو اصلی", callback_data="main_menu"),
+                InlineKeyboardButton("✏️ ویرایش", callback_data="profile_edit"),
+            ],
+            [
+                InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}"),
+                InlineKeyboardButton("📢 آگهی‌های من", callback_data="user_ads_menu"),
+            ],
+        ]
     else:
-        # بازدیدکننده (کارفرما): ۲ دکمه در یک ردیف
         keyboard = [[
             InlineKeyboardButton("📞 راه‌های ارتباطی", callback_data=f"show_contact:{user_id}"),
-            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")
+            InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}"),
         ]]
     # 👆 پایان کد جدید 👆
 
@@ -1336,6 +1338,45 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("edit_ad_id", None)
         await update.message.reply_text("✅ شهر آگهی به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
         return
+
+    if flow == "user_edit_ad_neighborhood":
+        ad_id = context.user_data.get("edit_ad_id")
+        if ad_id:
+            with db_conn() as db:
+                db.execute("UPDATE ads SET neighborhood=? WHERE id=? AND user_id=?", (text[:50], ad_id, uid))
+        context.user_data.pop("flow", None)
+        context.user_data.pop("edit_ad_id", None)
+        await update.message.reply_text("✅ محله آگهی به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
+        return
+
+    if flow == "user_edit_ad_phone":
+        ad_id = context.user_data.get("edit_ad_id")
+        phone = text.replace(" ", "").replace("-", "")
+        if not re.fullmatch(r"\+?\d{8,15}", phone):
+            await update.message.reply_text("شماره معتبر وارد کن (فقط رقم، ۸ تا ۱۵ رقم).")
+            return
+        if ad_id:
+            with db_conn() as db:
+                db.execute("UPDATE ads SET contact_phone=? WHERE id=? AND user_id=?", (phone, ad_id, uid))
+        context.user_data.pop("flow", None)
+        context.user_data.pop("edit_ad_id", None)
+        await update.message.reply_text("✅ شماره تماس به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
+        return
+
+    if flow == "user_edit_ad_telegram":
+        ad_id = context.user_data.get("edit_ad_id")
+        username = text[:64].strip()
+        if username.lower() in ("ندارم", "-", "none", "مایل نیستم"):
+            username = ""
+        elif username and not username.startswith("@"):
+            username = "@" + username
+        if ad_id:
+            with db_conn() as db:
+                db.execute("UPDATE ads SET contact_telegram=? WHERE id=? AND user_id=?", (username, ad_id, uid))
+        context.user_data.pop("flow", None)
+        context.user_data.pop("edit_ad_id", None)
+        await update.message.reply_text("✅ آیدی تلگرام به‌روزرسانی شد.", reply_markup=profile_edit_keyboard())
+        return    
 
         # ==========================================
     # ۴. ثبت آگهی (دیوار)
@@ -1884,6 +1925,138 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "ignore":
         return
 
+    if data.startswith("view_ad_photos:"):
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            ad = db.execute(
+                "SELECT a.*, u.name as user_name FROM ads a LEFT JOIN users u ON a.user_id=u.id WHERE a.id=?",
+                (ad_id,)
+            ).fetchone()
+            photos = db.execute(
+                "SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)
+            ).fetchall()
+        if not ad:
+            return await q.message.reply_text("آگهی پیدا نشد.")
+        date_fa = _to_jalali(ad['created_at'])
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"📝 عنوان: {ad['title']}\n"
+            f"📄 توضیحات: {ad['description']}\n"
+            f"📂 دسته: {ad['category']} → {ad['subcategory']}\n"
+            f"💰 قیمت: {ad['price']}\n"
+            f"📍 شهر: {ad['city']}" + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "") + "\n"
+            f"📞 تماس: {ad['contact_phone'] or '—'}\n"
+            f"✈️ تلگرام: {ad['contact_telegram'] or '—'}\n"
+            f"📅 تاریخ ثبت: {date_fa}"
+        )
+        photo_ids = [p["file_id"] for p in photos]
+        if not photo_ids:
+            await q.message.reply_text(text + "\n\n📷 این آگهی عکسی ندارد.")
+        elif len(photo_ids) == 1:
+            await q.message.reply_photo(photo=photo_ids[0], caption=text)
+        else:
+            from telegram import InputMediaPhoto
+            media_group = [InputMediaPhoto(media=p, caption=text if i == 0 else "") for i, p in enumerate(photo_ids)]
+            try:
+                await q.message.reply_media_group(media=media_group)
+            except Exception as e:
+                logger.warning("media group failed: %s", e)
+                await q.message.reply_photo(photo=photo_ids[0], caption=text)
+        return    
+
+    if data.startswith("admin_user_ads:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        target_uid = int(data.split(":")[1])
+        with db_conn() as db:
+            ads = db.execute(
+                "SELECT a.*, (SELECT COUNT(*) FROM ad_photos p WHERE p.ad_id=a.id) as photos_count "
+                "FROM ads a WHERE a.user_id=? ORDER BY a.id DESC",
+                (target_uid,),
+            ).fetchall()
+        if not ads:
+            await q.message.reply_text("این کاربر آگهی ندارد.")
+            return
+        for ad in ads:
+            text = (
+                f"📢 آگهی #{ad['id']} — وضعیت: {ad['status']}\n"
+                f"📝 {ad['title']}\n"
+                f"📂 {ad['category']} → {ad['subcategory']}\n"
+                f"💰 {ad['price']} | 📍 {ad['city']}" + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "") + "\n"
+                f"📄 {ad['description']}\n"
+                f"📞 {ad['contact_phone'] or '—'} | ✈️ {ad['contact_telegram'] or '—'}\n"
+                f"📷 تعداد عکس: {ad['photos_count']}"
+            )
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🖼 تصاویر", callback_data=f"view_ad_photos:{ad['id']}"),
+                 InlineKeyboardButton("🗑 حذف", callback_data=f"admin_delete_ad:{ad['id']}")],
+            ])
+            await q.message.reply_text(text, reply_markup=kb)
+        return
+
+    if data.startswith("admin_user_portfolio:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        target_uid = int(data.split(":")[1])
+        with db_conn() as db:
+            samples = db.execute(
+                "SELECT id, file_id, caption FROM portfolio WHERE user_id=? AND caption!='__profile_photo__' ORDER BY id DESC",
+                (target_uid,),
+            ).fetchall()
+        if not samples:
+            await q.message.reply_text("این کاربر نمونه‌کار ندارد.")
+            return
+        for s in samples:
+            kb = InlineKeyboardMarkup([[
+                InlineKeyboardButton("🗑 حذف نمونه‌کار", callback_data=f"admin_delete_portfolio:{s['id']}")
+            ]])
+            try:
+                await q.message.reply_photo(photo=s["file_id"], caption=s["caption"] or "نمونه‌کار", reply_markup=kb)
+            except Exception:
+                await q.message.reply_text(f"نمونه‌کار #{s['id']} (عکس قابل نمایش نیست)", reply_markup=kb)
+        return
+
+    if data.startswith("admin_delete_portfolio:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        pid = int(data.split(":")[1])
+        with db_conn() as db:
+            db.execute("DELETE FROM portfolio WHERE id=?", (pid,))
+        await q.message.reply_text(f"🗑 نمونه‌کار #{pid} حذف شد.")
+        return    
+
+    if data.startswith("user_delete_ad:"):
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            ad = db.execute("SELECT id FROM ads WHERE id=? AND user_id=?", (ad_id, uid)).fetchone()
+            if not ad:
+                return await q.message.reply_text("❌ آگهی پیدا نشد یا متعلق به شما نیست.")
+            db.execute("DELETE FROM ad_photos WHERE ad_id=?", (ad_id,))
+            db.execute("DELETE FROM ads WHERE id=?", (ad_id,))
+        await q.message.reply_text(f"🗑 آگهی #{ad_id} با موفقیت حذف شد.")
+        return    
+
+    if data.startswith("user_ad_photos:"):
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            ad = db.execute("SELECT * FROM ads WHERE id=? AND user_id=?", (ad_id, uid)).fetchone()
+            if not ad:
+                return await q.message.reply_text("❌ آگهی پیدا نشد.")
+            photos = db.execute(
+                "SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)
+            ).fetchall()
+        if not photos:
+            await q.message.reply_text("این آگهی عکسی ندارد.")
+            return
+        photo_ids = [p["file_id"] for p in photos]
+        if len(photo_ids) == 1:
+            await q.message.reply_photo(photo=photo_ids[0], caption=f"📷 تصاویر آگهی #{ad_id}")
+        else:
+            from telegram import InputMediaPhoto
+            media_group = [InputMediaPhoto(media=pid) for pid in photo_ids]
+            await q.message.reply_media_group(media=media_group)
+        return    
+
     if data.startswith("admin_view_user:"):
         if tg_uid != ADMIN_ID:
             return await q.message.reply_text("⛔ دسترسی ندارید.")
@@ -2048,6 +2221,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data.startswith("admin_delete_ad:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
         ad_id = int(data.split(":")[1])
         with db_conn() as db:
             db.execute("DELETE FROM ad_photos WHERE ad_id=?", (ad_id,))
@@ -2077,1628 +2252,89 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text(f"🗑 آگهی استخدام #{job_id} حذف شد.")
         return
 
-        # ---------- مدیریت آگهی‌های کاربر ----------
-    if data == "user_ads_menu":
-        await user_ads_menu(update, context)
-        return
-
     if data.startswith("user_edit_ad:"):
         ad_id = int(data.split(":")[1])
-        await user_edit_ad_start(update, context, ad_id)
-        return
-
-    if data.startswith("user_edit_ad_field:"):
-        parts = data.split(":")
-        field = parts[1]       # title, desc, price, city
-        ad_id = int(parts[2])
-
-        # بررسی مالکیت آگهی
         with db_conn() as db:
             ad = db.execute("SELECT * FROM ads WHERE id=? AND user_id=?", (ad_id, uid)).fetchone()
-        if not ad:
-            return await q.message.reply_text("آگهی پیدا نشد یا متعلق به شما نیست.")
-
-        context.user_data["edit_ad_id"] = ad_id
-        context.user_data["edit_ad_field"] = field
-
-        prompts = {
-            "title": f"عنوان فعلی: {ad['title']}\n\nعنوان جدید را وارد کنید:",
-            "desc": f"توضیحات فعلی:\n{ad['description']}\n\nتوضیحات جدید را وارد کنید:",
-            "price": f"قیمت فعلی: {ad['price']}\n\nقیمت جدید را وارد کنید (یا بنویسید «توافقی»):",
-            "city": f"شهر فعلی: {ad['city']}\n\nنام شهر جدید را وارد کنید:",
-        }
-        context.user_data["flow"] = f"user_edit_ad_{field}"
-        await q.message.reply_text(prompts[field])
-        return    
-
-    if data.startswith("user_delete_ad:"):
-        ad_id = int(data.split(":")[1])
-        await user_delete_ad_do(update, context, ad_id)
-        return    
-
-        # ---------- مدیریت کل آگهی‌های استخدام ----------
-    if data == "admin_all_jobs_menu":
-        await admin_all_jobs_menu(update, context)
-        return
-
-    if data.startswith("admin_jobs_range:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        _, kind, page = data.split(":")
-        await admin_jobs_by_range(update, context, kind, int(page))
-        return
-
-    if data.startswith("admin_jobs_months:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        page = int(data.split(":")[1])
-        await admin_jobs_months(update, context, page)
-        return
-
-    if data.startswith("admin_jobs_month:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        _, ym, page = data.split(":")
-        await admin_jobs_month_days(update, context, ym, int(page))
-        return
-
-    if data.startswith("admin_jobs_day:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        _, date_str, page = data.split(":")
-        await admin_jobs_day(update, context, date_str, int(page))
-        return
-
-    if data == "admin_jobs_search":
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        await admin_jobs_search_start(update, context)
-        return
-
-    if data.startswith("admin_view_job:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        job_id = int(data.split(":")[1])
-        await admin_view_job(update, context, job_id)
-        return
-
-    if data == "admin_jobs_all":
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        await admin_jobs_by_range(update, context, "all", 0)
-        return    
-
-        # ---------- مدیریت کل آگهی‌های دیوار ----------
-    if data == "admin_all_ads_menu":
-        await admin_all_ads_menu(update, context)
-        return
-
-    if data.startswith("admin_ads_range:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        _, kind, page = data.split(":")
-        await admin_ads_by_range(update, context, kind, int(page))
-        return
-
-    if data.startswith("admin_ads_months:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        page = int(data.split(":")[1])
-        await admin_ads_months(update, context, page)
-        return
-
-    if data.startswith("admin_ads_month:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        _, ym, page = data.split(":")
-        await admin_ads_month_days(update, context, ym, int(page))
-        return
-
-    if data.startswith("admin_ads_day:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        _, date_str, page = data.split(":")
-        await admin_ads_day(update, context, date_str, int(page))
-        return
-
-    if data == "admin_ads_search":
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        await admin_ads_search_start(update, context)
-        return
-
-    if data.startswith("admin_view_ad:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        ad_id = int(data.split(":")[1])
-        await admin_view_ad(update, context, ad_id)
-        return
-
-    if data.startswith("admin_ads_all:"):
-        if tg_uid != ADMIN_ID:
-            return await q.message.reply_text("⛔ دسترسی ندارید.")
-        await admin_ads_by_range(update, context, "all", 0)
-        return
-
-
-    if data.startswith("admin_reject_catalog:"):
-        req_id = int(data.split(":")[1])
-        with db_conn() as db:
-            db.execute("UPDATE catalog_requests SET status='rejected' WHERE id=?", (req_id,))
-        await q.message.reply_text(f"❌ درخواست #{req_id} رد شد.")
-        return
-
-    if data.startswith("show_contact:"):
-        try:
-            target_uid = int(data.split(":", 1)[1])
-        except (ValueError, IndexError):
-            return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
-        
-        with db_conn() as db:
-            target_user = db.execute("SELECT * FROM users WHERE id=?", (target_uid,)).fetchone()
-        
-        if not target_user:
-            return await q.message.reply_text("❌ اطلاعات این کاربر پیدا نشد.")
-        
-        phone = target_user["phone"] or "ثبت نشده"
-        telegram = target_user["telegram_username"] or "ثبت نشده"
-        
-        # بررسی عمومی بودن شماره و آیدی (اگر کارفرما باشد، همیشه نمایش داده می‌شود)
-        phone_public = bool(target_user["phone_public"]) or (tg_uid == target_uid)
-        tg_public = bool(target_user["telegram_public"]) or (tg_uid == target_uid)
-        
-        phone_display = phone if phone_public else "🔒 مخفی"
-        tg_display = telegram if tg_public else "🔒 مخفی"
-        
-        contact_text = (
-            f"📞 راه‌های ارتباطی:\n\n"
-            f"👤 نام: {target_user['name']}\n"
-            f"📞 شماره تماس: {phone_display}\n"
-            f"✈️ آیدی تلگرام: {tg_display}"
-        )
-        
-        await q.message.reply_text(contact_text)
-        return
-
-    if data.startswith("show_portfolio:"):
-        try:
-            target_uid = int(data.split(":", 1)[1])
-        except (ValueError, IndexError):
-            return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
-        
-        # فراخوانی تابعی که از قبل برای نمایش نمونه‌کارها نوشته بودیم
-        await show_portfolio(q.message, target_uid)
-        return
-
-    if data.startswith("view_ad_photos:"):
-        ad_id = int(data.split(":")[1])
-        with db_conn() as db:
-            ad = db.execute(
-                "SELECT a.*, u.name as user_name FROM ads a LEFT JOIN users u ON a.user_id=u.id WHERE a.id=?",
-                (ad_id,)
-            ).fetchone()
-            photos = db.execute("SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)).fetchall()
-
-        if not ad:
-            return await q.message.reply_text("آگهی پیدا نشد.")
-
-        date_fa = _to_jalali(ad['created_at'])
+            if not ad:
+                return await q.message.reply_text("❌ آگهی پیدا نشد.")
+            photos = db.execute(
+                "SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)
+            ).fetchall()
         text = (
-            f"📢 آگهی #{ad['id']}\n"
+            f"✏️ ویرایش آگهی #{ad['id']}\n"
             f"📝 عنوان: {ad['title']}\n"
-            f"📄 توضیحات: {ad['description']}\n"
             f"📂 دسته: {ad['category']} → {ad['subcategory']}\n"
             f"💰 قیمت: {ad['price']}\n"
             f"📍 شهر: {ad['city']}" + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "") + "\n"
-            f"📞 تماس: {ad['contact_phone'] or '—'}\n"
-            f"✈️ تلگرام: {ad['contact_telegram'] or '—'}\n"
-            f"📅 تاریخ ثبت: {date_fa}"
+            f"📄 توضیحات: {ad['description']}\n"
+            f"📞 تماس: {ad['contact_phone'] or '—'} | ✈️ {ad['contact_telegram'] or '—'}\n"
+            f"📷 تعداد عکس: {len(photos)}"
         )
-
-        photo_ids = [p["file_id"] for p in photos]
-        if not photo_ids:
-            await q.message.reply_text(text + "\n\n📷 این آگهی عکسی ندارد.")
-        elif len(photo_ids) == 1:
-            await q.message.reply_photo(photo=photo_ids[0], caption=text)
-        else:
-            from telegram import InputMediaPhoto
-            media_group = [InputMediaPhoto(media=p, caption=text if i == 0 else "") for i, p in enumerate(photo_ids)]
-            await q.message.reply_media_group(media=media_group)
-        return
-
-    if data == "ad_add_photo":
-        context.user_data["flow"] = "ad_confirm"
-        preview = _ad_preview(context.user_data)
-        keyboard = [
-            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
-            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
-        ]
-        await q.message.reply_text(preview, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode=None)
-        return
-
-    if data == "ad_skip_photo":
-        context.user_data["flow"] = "ad_confirm"
-        preview = _ad_preview(context.user_data)
-        keyboard = [
-            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
-            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
-        ]
-        await q.message.reply_text(preview, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode=None)
-        return
-    # ---------- ناوبری ----------
-    if data == "back_to_ad_categories":
-        context.user_data["flow"] = "ad_category"
-        await q.message.reply_text(
-            "لطفاً دسته‌بندی آگهی خود را انتخاب کنید:",
-            reply_markup=ad_category_keyboard(),
-        )
-        return
-
-    if data == "main_menu":
-        await start(update, context)
-        return
-
-    if data == "cancel_flow":
-        context.user_data.pop("flow", None)
-        await q.message.reply_text("عملیات لغو شد.", reply_markup=main_keyboard(tg_uid))
-        return
-
-    # ---------- ثبت‌نام ----------
-    if data == "register_profile":
-        if user and user["name"] and user["country"] and user["city"]:
-            await q.message.reply_text("شما قبلاً پروفایل خود را تکمیل کرده‌اید.")
-            return
-        context.user_data.clear()
-        # اگر کاربر از قبل نقش نداشت، از طریق دکمه‌های اصلی تعیین می‌شود
-        # اما اگر مستقیم روی ثبت‌نام کلیک کرد، پیش‌فرض worker است.
-        if not context.user_data.get("reg_role"):
-            context.user_data["reg_role"] = "worker" 
-        context.user_data["flow"] = "register_name"
-        await q.message.reply_text("برای ساخت پروفایل، نام و نام خانوادگی خود را بنویسید:")
-        return
-
-    if data == "my_profile":
-        if not user or not user["name"]:
-            await q.message.reply_text(
-                "برای مشاهده پروفایل، ابتدا باید پروفایل خود را تکمیل کنید:",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("📝 تکمیل پروفایل", callback_data="register_profile")
-                ]]),
-            )
-            return
-        await send_profile(q.message, uid, owner_view=True)
-        return
-
-    if data == "profile_edit":
-        await show_edit_menu(q.message)
-        return
-
-    if data == "preview_resume":
-        if not user:
-            return await q.message.reply_text("ابتدا پروفایلت را بساز.")
-        await send_profile(q.message, uid, owner_view=True)
-        return
-
-    if data == "profile_change_photo":
-        context.user_data["flow"] = "profile_photo"
-        await q.message.reply_text("عکس جدید پروفایلت را به‌صورت عکس ارسال کن.")
-        return
-
-    if data == "profile_add_sample":
-        context.user_data["flow"] = "portfolio_caption"
-        await q.message.reply_text("توضیح کوتاهی برای نمونه‌کارت بنویس:")
-        return
-
-    if data == "delete_profile_confirm":
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("⚠️ بله، مطمئنم. پروفایلم را حذف کن", callback_data="delete_profile_do")],
-            [InlineKeyboardButton("❌ انصراف", callback_data="profile_edit")]
-        ])
-        await q.message.reply_text(
-            "آیا از حذف کامل پروفایل خود مطمئن هستید؟\n"
-            "با این کار تمام اطلاعات، تخصص‌ها و نمونه‌کارهای شما پاک می‌شود و قابل بازگشت نیست!",
-            reply_markup=keyboard
-        )
-        return
-
-    if data == "delete_profile_do":
-        try:
-            with db_conn() as db:
-                # ۱. حذف آگهی‌های کاربر و عکس‌هایشان
-                ad_ids = [r["id"] for r in db.execute("SELECT id FROM ads WHERE user_id=?", (uid,)).fetchall()]
-                for ad_id in ad_ids:
-                    db.execute("DELETE FROM ad_photos WHERE ad_id=?", (ad_id,))
-                db.execute("DELETE FROM ads WHERE user_id=?", (uid,))
-                
-                # ۲. حذف آگهی‌های استخدام کاربر و درخواست‌های همکاری مرتبط
-                job_ids = [r["id"] for r in db.execute("SELECT id FROM jobs WHERE employer_id=?", (uid,)).fetchall()]
-                for job_id in job_ids:
-                    db.execute("DELETE FROM applications WHERE job_id=?", (job_id,))
-                db.execute("DELETE FROM jobs WHERE employer_id=?", (uid,))
-                
-                # ۳. حذف درخواست‌های همکاری که این کاربر به عنوان متقاضی ثبت کرده
-                db.execute("DELETE FROM applications WHERE applicant_id=?", (uid,))
-                
-                # ۴. حذف تخصص‌ها و نمونه‌کارها (اگر ON DELETE CASCADE ندارند)
-                db.execute("DELETE FROM specialties WHERE user_id=?", (uid,))
-                db.execute("DELETE FROM portfolio WHERE user_id=?", (uid,))
-                
-                # ۵. حذف اتصال پلتفرم‌ها
-                db.execute("DELETE FROM platform_accounts WHERE user_id=?", (uid,))
-                
-                # ۶. در نهایت حذف خود کاربر
-                db.execute("DELETE FROM users WHERE id=?", (uid,))
-            
-            context.user_data.clear()
-            await q.message.reply_text(
-                "✅ پروفایل شما با موفقیت حذف شد.\n"
-                "برای ساخت پروفایل جدید، دستور /start را بزنید.",
-                reply_markup=None
-            )
-        except Exception as e:
-            logger.exception("Error deleting profile: %s", e)
-            await q.message.reply_text(f"❌ خطا در حذف پروفایل: {e}")
-        return
-
-    if data == "portfolio_manage":
-        with db_conn() as db:
-            rows = db.execute(
-                "SELECT id,caption FROM portfolio WHERE user_id=? "
-                "AND caption!='__profile_photo__' ORDER BY id DESC",
-                (uid,),
-            ).fetchall()
-        if not rows:
-            await q.message.reply_text(
-                "هنوز نمونه‌کاری ثبت نکرده‌ای.", reply_markup=profile_edit_keyboard(),
-            )
-            return
-        buttons = [
-            [InlineKeyboardButton(f"✏️ {r['caption'][:35] or 'نمونه‌کار'}",
-                                  callback_data=f"sample_edit:{r['id']}"),
-             InlineKeyboardButton("🗑 حذف", callback_data=f"sample_delete:{r['id']}")]
-            for r in rows
-        ]
-        buttons.append([InlineKeyboardButton("↩️ بازگشت", callback_data="profile_edit")])
-        await q.message.reply_text(
-            "نمونه‌کار موردنظر را ویرایش یا حذف کن:",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
-        return
-
-    if data.startswith("sample_edit:"):
-        sample_id = int(data.split(":", 1)[1])
-        with db_conn() as db:
-            row = db.execute(
-                "SELECT id FROM portfolio WHERE id=? AND user_id=? "
-                "AND caption!='__profile_photo__'",
-                (sample_id, uid),
-            ).fetchone()
-        if not row:
-            return await q.message.reply_text("نمونه‌کار پیدا نشد.")
-        context.user_data["edit_sample_id"] = sample_id
-        context.user_data["flow"] = "edit_sample_caption"
-        await q.message.reply_text("توضیحات جدید این نمونه‌کار را بنویس:")
-        return
-
-    if data.startswith("sample_delete:"):
-        sample_id = int(data.split(":", 1)[1])
-        with db_conn() as db:
-            db.execute(
-                "DELETE FROM portfolio WHERE id=? AND user_id=? "
-                "AND caption!='__profile_photo__'",
-                (sample_id, uid),
-            )
-        await q.message.reply_text("✅ نمونه‌کار حذف شد.")
-        return
-
-    # ---------- ویرایش پروفایل ----------
-    if data.startswith("edit:"):
-        field = data.split(":", 1)[1]
-        if field in ("name", "resume"):
-            context.user_data["flow"] = f"edit_{field}"
-            prompts = {
-                "name": "نام و نام خانوادگی جدید را بنویس:",
-                "resume": "توضیحات و سوابق کاری جدید را بنویسید:\n⚠️ توضیحات قبلی حذف می‌شود.",
-            }
-            await q.message.reply_text(prompts[field])
-        elif field == "phone":
-            context.user_data["flow"] = "edit_phone"
-            buttons = [
-                [InlineKeyboardButton("🗑 حذف شماره تلفن", callback_data="skip_edit_phone")],
-            ]
-            await q.message.reply_text(
-                "شماره تلفن جدید را بنویسید\nیا از موارد زیر انتخاب کنید:",
-                reply_markup=InlineKeyboardMarkup(buttons),
-            )
-        elif field == "telegram":
-            context.user_data["flow"] = "edit_telegram"
-            buttons = []
-            if q.from_user.username:
-                buttons.append([InlineKeyboardButton(
-                    f"ثبت آیدی من: @{q.from_user.username}",
-                    callback_data="use_my_edit_telegram",
-                )])
-            buttons.append([InlineKeyboardButton(
-                "🗑 حذف آیدی تلگرام", callback_data="skip_edit_telegram")])
-            await q.message.reply_text(
-                "آیدی تلگرام جدید را وارد کنید\nیا از موارد زیر انتخاب کنید:",
-                reply_markup=InlineKeyboardMarkup(buttons),
-            )
-        elif field == "country":
-            await q.message.reply_text(
-                "کشور را انتخاب کن:",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("🇮🇷 ایران", callback_data="editcountry:ایران"),
-                    InlineKeyboardButton("🇦🇫 افغانستان", callback_data="editcountry:افغانستان"),
-                ]]),
-            )
-        elif field == "city":
-            context.user_data["flow"] = "edit_city_search"
-            await q.message.reply_text("نام شهر را تایپ کن؛ سپس شهرهای پیشنهادی را انتخاب کن:")
-        elif field == "specialties":
-            context.user_data["flow"] = "edit_specialty_search"
-            await q.message.reply_text("نام تخصص را تایپ کن؛ از فهرست پیشنهادی انتخاب کن:")
-        return
-
-    if data == "use_my_edit_telegram":
-        username = f"@{q.from_user.username}"
-        with db_conn() as db:
-            db.execute("UPDATE users SET telegram_username=? WHERE id=?", (username, uid))
-        context.user_data.pop("flow", None)
-        await q.message.reply_text(f"✅ آیدی تلگرام روی «{username}» تنظیم شد.")
-        await show_edit_menu(q.message)
-        return
-
-    if data == "skip_edit_phone":
-        with db_conn() as db:
-            db.execute("UPDATE users SET phone='' WHERE id=?", (uid,))
-        context.user_data.pop("flow", None)
-        await q.message.reply_text("✅ شماره تلفن حذف شد.")
-        await show_edit_menu(q.message)
-        return
-
-    if data == "skip_edit_telegram":
-        with db_conn() as db:
-            db.execute("UPDATE users SET telegram_username='' WHERE id=?", (uid,))
-        context.user_data.pop("flow", None)
-        await q.message.reply_text("✅ آیدی تلگرام حذف شد.")
-        await show_edit_menu(q.message)
-        return
-
-    if data.startswith("editcountry:"):
-        country = data.split(":", 1)[1]
-        with db_conn() as db:
-            db.execute("UPDATE users SET country=? WHERE id=?", (country, uid))
-        context.user_data["flow"] = "edit_city_search"
-        await q.message.reply_text(
-            f"کشور {country} ثبت شد.\nحالا نام شهر را تایپ کن."
-        )
-        return
-
-    if data.startswith("pick:editcity:") or data.startswith("pick:editspecialty:"):
-        kind, raw_idx = data.split(":")[1:]
-        idx = int(raw_idx)
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این فهرست منقضی شده؛ دوباره تلاش کن.")
-        chosen = values[idx]
-        if kind == "editcity":
-            with db_conn() as db:
-                db.execute("UPDATE users SET city=? WHERE id=?", (chosen, uid))
-            context.user_data.pop("flow", None)
-            await q.message.reply_text(f"✅ شهر روی «{chosen}» تنظیم شد.")
-        else:
-            current = get_specialties(uid)
-            if chosen not in current:
-                current.append(chosen)
-            current = current[:MAX_SPECIALTIES]
-            with db_conn() as db:
-                db.execute("DELETE FROM specialties WHERE user_id=?", (uid,))
-                for pos, title in enumerate(current, start=1):
-                    db.execute(
-                        "INSERT OR IGNORE INTO specialties(user_id,title,position) VALUES(?,?,?)",
-                        (uid, title, pos),
-                    )
-            context.user_data.pop("flow", None)
-            await q.message.reply_text(f"✅ تخصص «{chosen}» ثبت شد.")
-        await show_edit_menu(q.message)
-        return
-
-    # ---------- انتخاب زبان ----------
-    if data.startswith("set_lang:"):
-        lang = data.split(":")[1]
-        
-        if lang != "fa":
-            await q.message.reply_text(
-                "⏳ این زبان هنوز در دسترس نیست.\n"
-                "🌍 پشتیبانی از زبان‌های بیشتر به‌تدریج اضافه می‌شود.\n"
-                "در حال حاضر زبان شما روی فارسی تنظیم شد."
-            )
-            lang = "fa"
-        else:
-            await q.message.reply_text("زبان شما به فارسی تنظیم شد. ✅")
-
-        with db_conn() as db:
-            db.execute("UPDATE users SET language=? WHERE id=?", (lang, uid))
-        
-        context.user_data["flow"] = "register_nationality"
-        await q.message.reply_text(
-            "لطفاً کشور مبدأ یا ملیت خود را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:nationality:ایران")],
-                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:nationality:افغانستان")],
-                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:nationality:تاجیکستان")],
-                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:nationality:پاکستان")],
-                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:nationality:عراق")],
-            ])
-        )
-        return
-
-    # ---------- انتخاب ملیت ----------
-    if data.startswith("pick:nationality:"):
-        parts = data.split(":", 2)
-        nat = parts[2] if len(parts) > 2 else ""
-        
-        context.user_data["reg_nationality"] = nat
-        context.user_data["flow"] = "register_country"
-        
-        await q.message.reply_text(
-            f"ملیت «{nat}» ثبت شد.\n\nکشور محل سکونت خود را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🇮🇷 ایران", callback_data="pick:country:ایران")],
-                [InlineKeyboardButton("🇦🇫 افغانستان", callback_data="pick:country:افغانستان")],
-                [InlineKeyboardButton("🇹🇯 تاجیکستان", callback_data="pick:country:تاجیکستان")],
-                [InlineKeyboardButton("🇵🇰 پاکستان", callback_data="pick:country:پاکستان")],
-                [InlineKeyboardButton("🇮🇶 عراق", callback_data="pick:country:عراق")],
-            ])
-        )
-        return
-
-    # ---------- انتخاب کشور ----------
-    if data.startswith("pick:country:"):
-        parts = data.split(":", 2)
-        country = parts[2] if len(parts) > 2 else ""
-        
-        context.user_data["reg_country"] = country
-        context.user_data["flow"] = "register_city_search"
-        
-        await q.message.reply_text(
-            f"کشور «{country}» ثبت شد.\n\n"
-            f"نام شهر محل سکونت خود را بنویسید:"
-        )
-        return
-
-    # ---------- انتخاب شهر ----------
-    if data.startswith("pick:city:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen = values[idx]
-        country = context.user_data.get("reg_country", "")
-        context.user_data["reg_city"] = chosen
-        
-        with db_conn() as db:
-            exists = db.execute(
-                "SELECT 1 FROM catalog_cities WHERE country=? AND name=?",
-                (country, chosen),
-            ).fetchone()
-        
-        if not exists:
-            with db_conn() as db:
-                cur = db.execute(
-                    "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
-                    (uid, "city", country, "", chosen),
-                )
-                req_id = cur.lastrowid
-            if ADMIN_ID:
-                try:
-                    await context.bot.send_message(
-                        ADMIN_ID,
-                        f"درخواست افزودن شهر: {chosen}\nشناسه درخواست: {req_id}",
-                        reply_markup=InlineKeyboardMarkup([[
-                            InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{req_id}")
-                        ]]),
-                    )
-                except Exception:
-                    logger.exception("admin notify failed")
-        
-        context.user_data.pop("last_choices", None)
-        context.user_data["reg_specialties"] = []
-        
-        role = context.user_data.get("reg_role", "worker")
-        
-        if role == "employer":
-            context.user_data["flow"] = "register_phone"
-            buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_phone")]]
-            user_phone = user["phone"] if user and user["phone"] else ""
-            if user_phone:
-                buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
-            await q.message.reply_text(
-                f"شهر «{chosen}» ثبت شد.\n\n"
-                "شماره تماس خود را بنویسید (اختیاری):",
-                reply_markup=InlineKeyboardMarkup(buttons),
-            )
-        else:
-            context.user_data["flow"] = "register_specialty_search"
-            await q.message.reply_text(
-                f"شهر «{chosen}» ثبت شد.\n\n"
-                "شغل یا تخصص خود را بنویسید:"
-            )
-        return
-
-    # ---------- انتخاب تخصص ----------
-    if data.startswith("pick:specialty:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen = values[idx]
-        specs = context.user_data.setdefault("reg_specialties", [])
-        if chosen not in specs:
-            specs.append(chosen)
-        with db_conn() as db:
-            exists = db.execute(
-                "SELECT 1 FROM catalog_specialties WHERE name=?", (chosen,)
-            ).fetchone()
-        if not exists:
-            with db_conn() as db:
-                cur = db.execute(
-                    "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
-                    (uid, "specialty", "", context.user_data.get("reg_category", "عمومی"), chosen),
-                )
-                req_id = cur.lastrowid
-            if ADMIN_ID:
-                try:
-                    await context.bot.send_message(
-                        ADMIN_ID,
-                        f"درخواست افزودن تخصص: {chosen}\nشناسه: {req_id}",
-                        reply_markup=InlineKeyboardMarkup([[
-                            InlineKeyboardButton("✅ تأیید", callback_data=f"approve_catalog:{req_id}")
-                        ]]),
-                    )
-                except Exception:
-                    logger.exception("admin notify failed")
-        await q.message.reply_text(
-            f"✅ تخصص «{chosen}» اضافه شد.\n\n"
-            "تخصص دیگری بنویسید یا دکمه پایان را بزنید:",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("✅ پایان ثبت مهارت‌ها", callback_data="finish_specialties")
-            ]]),
-        )
-        context.user_data["flow"] = "register_specialty_search"
-        return
-
-    if data == "finish_specialties":
-        if not context.user_data.get("reg_specialties"):
-            return await q.message.reply_text(
-                "شما هنوز هیچ تخصصی ثبت نکرده‌اید. لطفاً حداقل یک تخصص وارد کنید."
-            )
-        context.user_data.pop("last_choices", None)
-        context.user_data["flow"] = "register_phone"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_phone")]]
-        user_phone = user["phone"] if user and user["phone"] else ""
-        if user_phone:
-            buttons.append([InlineKeyboardButton(f"ثبت شماره من: {user_phone}", callback_data="use_my_reg_phone")])
-        await q.message.reply_text(
-            "شماره تماس خود را بنویسید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
-        return
-        
-    if data == "use_my_reg_phone":
-        context.user_data["reg_phone"] = user["phone"]
-        context.user_data["flow"] = "register_phone_visibility"
-        await q.message.reply_text(
-            "نحوه نمایش شماره تماس را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🌐 عمومی", callback_data="privacy:phone:1"),
-                InlineKeyboardButton("🔒 مخفی", callback_data="privacy:phone:0"),
-            ]]),
-        )
-        return
-
-    if data == "skip_reg_phone":
-        context.user_data["reg_phone"] = ""
-        context.user_data["reg_phone_public"] = 1
-        context.user_data["flow"] = "register_telegram"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_telegram")]]
-        if q.from_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{q.from_user.username}",
-                callback_data="use_my_reg_telegram",
-            )])
-        await q.message.reply_text(
-            "آیدی تلگرام خود را وارد کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
-        return
-
-    if data.startswith("privacy:phone:"):
-        val = int(data.split(":")[2])
-        context.user_data["reg_phone_public"] = val
-        context.user_data["flow"] = "register_telegram"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_reg_telegram")]]
-        if q.from_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{q.from_user.username}",
-                callback_data="use_my_reg_telegram",
-            )])
-        await q.message.reply_text(
-            "آیدی تلگرام خود را وارد کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
-        return
-
-    if data == "skip_reg_telegram":
-        context.user_data["reg_telegram"] = ""
-        context.user_data["reg_telegram_public"] = 1
-        context.user_data["flow"] = "register_resume"
-        await q.message.reply_text("توضیحات و سوابق کاری خود را بنویسید:")
-        return
-
-    if data == "use_my_reg_telegram":
-        context.user_data["reg_telegram"] = f"@{q.from_user.username}"
-        context.user_data["flow"] = "register_telegram_visibility"
-        await q.message.reply_text(
-            "آیدی تلگرامت چگونه نمایش داده شود؟",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🌐 عمومی", callback_data="privacy:telegram:1"),
-                InlineKeyboardButton("🔒 مخفی", callback_data="privacy:telegram:0"),
-            ]]),
-        )
-        return
-
-    if data.startswith("privacy:telegram:"):
-        val = int(data.split(":")[2])
-        context.user_data["reg_telegram_public"] = val
-        context.user_data["flow"] = "register_resume"
-        await q.message.reply_text("توضیحات و سوابق کاری خود را بنویسید:")
-        return
-
-    # ---------- ثبت آگهی (دیوار) ----------
-    if data == "new_ad":
-        context.user_data.clear()
-        context.user_data["flow"] = "ad_category"
-        await q.message.reply_text(
-            "لطفاً دسته‌بندی آگهی خود را انتخاب کنید:",
-            reply_markup=ad_category_keyboard(),
-        )
-        return
-
-    if data.startswith("adcat:"):
-        idx = int(data.split(":")[1])
-        cat = AD_CATEGORIES[idx]
-        context.user_data["ad_category"] = cat
-
-        # ✅ اگر دسته «استخدام و کاریابی» انتخاب شد، مستقیم به مسیر آگهی استخدام برو
-        if "استخدام و کاریابی" in cat:
-            context.user_data["ad_subcategory"] = "استخدام و کاریابی"
-            context.user_data["flow"] = "job_title"
-            await q.message.reply_text(
-                "۱_ عنوان آگهی استخدام را بنویسید:\n"
-                "مثلاً: «استخدام جوشکار آرگون»، «استخدام منشی خانم»"
-            )
-            return
-
-        if idx == len(AD_CATEGORIES) - 1 or "سایر" in cat:
-            context.user_data["ad_subcategory"] = "سایر موارد"
-            context.user_data["flow"] = "ad_title"
-            await q.message.reply_text("عنوان آگهی خود را وارد کنید:")
-            return
-
-        context.user_data["flow"] = "ad_subcategory"
-        await q.message.reply_text(
-            f"دسته «{cat}» انتخاب شد. حالا زیردسته را انتخاب کنید:",
-            reply_markup=ad_subcategory_keyboard(cat),
-        )
-        return
-
-    if data.startswith("adsub:"):
-        idx = int(data.split(":")[1])
-        cat = context.user_data.get("ad_category")
-        sub = AD_SUBCATEGORIES[cat][idx]
-        context.user_data["ad_subcategory"] = sub
-        context.user_data["flow"] = "ad_title"
-        await q.message.reply_text(
-            f"✅ زیردسته «{sub}» انتخاب شد.\n\nحالا عنوان آگهی خود را وارد کنید:"
-        )
-        return
-
-    if data == "adcity_manual":
-        city_name = context.user_data.get("ad_city_manual", "").strip()
-        if not city_name:
-            return await q.message.reply_text("❌ شهر مشخص نشد. لطفاً دوباره امتحان کنید.")
-
-        context.user_data["ad_city"] = city_name
-        context.user_data["flow"] = "ad_neighborhood"
-
-        # ارسال درخواست به ادمین اگر شهر جدید باشد
-        with db_conn() as db:
-            exists = db.execute(
-                "SELECT 1 FROM catalog_cities WHERE name=?",
-                (city_name,),
-            ).fetchone()
-            if not exists:
-                cur = db.execute(
-                    "INSERT INTO catalog_requests(user_id,kind,country,category,value) VALUES(?,?,?,?,?)",
-                    (uid, "city", "", "", city_name),
-                )
-                req_id = cur.lastrowid
-                if ADMIN_ID:
-                    try:
-                        await context.bot.send_message(
-                            ADMIN_ID,
-                            f"درخواست افزودن شهر: {city_name}\nشناسه درخواست: {req_id}",
-                            reply_markup=InlineKeyboardMarkup([[
-                                InlineKeyboardButton("✅ تأیید و افزودن", callback_data=f"approve_catalog:{req_id}")
-                            ]]),
-                        )
-                    except Exception:
-                        logger.exception("admin notify failed")
-
-        await q.message.reply_text(
-            f"✅ شهر «{city_name}» ثبت شد.\n\n"
-            f"نام محله را بنویسید (حداکثر ۲۰ کاراکتر):"
-        )
-        return
-
-    if data.startswith("pick:adcity:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen_city = values[idx]
-        context.user_data["ad_city"] = chosen_city
-        context.user_data["flow"] = "ad_neighborhood"
-        context.user_data.pop("last_choices", None)
-
-        await q.message.reply_text(
-            f"✅ شهر «{chosen_city}» ثبت شد.\n\n"
-            f"نام محله را بنویسید (حداکثر ۲۰ کاراکتر):"
-        )
-        return
-    if data == "skip_ad_phone":
-        context.user_data["ad_phone"] = ""
-        context.user_data["flow"] = "ad_telegram"
-        buttons = []
-        if q.from_user.username:
-            buttons.append([InlineKeyboardButton(
-                f"ثبت آیدی من: @{q.from_user.username}",
-                callback_data="use_my_ad_telegram"
-            )])
-            await q.message.reply_text(
-                "چون شماره تلفن را ثبت نکردید، لطفاً آیدی تلگرام خود را وارد کنید:",
-                reply_markup=InlineKeyboardMarkup(buttons),
-            )
-        else:
-            await q.message.reply_text(
-                "چون شماره تلفن را ثبت نکردید و آیدی تلگرام هم ندارید، لطفاً آیدی تلگرام خود را به‌صورت دستی وارد کنید (مثلاً @username) یا بنویسید «ندارم»:"
-            )
-        return
-    if data == "use_my_ad_phone":
-        context.user_data["ad_phone"] = user["phone"] if user else ""
-        context.user_data["flow"] = "ad_telegram"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_ad_telegram")]]
-        if q.from_user.username:
-            buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_ad_telegram")])
-        await q.message.reply_text(
-            "آیدی تلگرام خود را وارد کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
-        return
-
-    if data == "skip_ad_telegram":
-        context.user_data["ad_telegram"] = ""
-        context.user_data["flow"] = "ad_photo"
-        
-        await q.message.reply_text(
-            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
-            ]])
-        )
-        return
-
-    if data == "use_my_ad_telegram":
-        username = q.from_user.username
-        context.user_data["ad_telegram"] = f"@{username}" if username else ""
-        context.user_data["flow"] = "ad_photo"
-        
-        await q.message.reply_text(
-            "📷 لطفاً عکس آگهی خود را ارسال کنید (اختیاری):",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
-            ]])
-        )
-        return 
-        
-    if data == "confirm_ad":
-        d = context.user_data
-        ad_phone = (d.get("ad_phone", "") or "").strip()
-        ad_telegram = (d.get("ad_telegram", "") or "").strip()
-        ad_photos = d.get("ad_photos", [])
-        
-        try:
-            with db_conn() as db:
-                # ۱. ذخیره آگهی در جدول اصلی
-                cur = db.execute(
-                    "INSERT INTO ads(user_id, category, subcategory, title, description, price, city, neighborhood, contact_phone, contact_telegram, status) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,'pending')",
-                    (uid, d.get("ad_category", "نامشخص"), d.get("ad_subcategory", "نامشخص"),
-                     d.get("ad_title", "بدون عنوان"), d.get("ad_description", "بدون توضیحات"),
-                     d.get("ad_price", "توافقی"), d.get("ad_city", "نامشخص"),
-                     d.get("ad_neighborhood", ""),
-                     ad_phone, ad_telegram),
-                )
-                ad_id = cur.lastrowid
-                
-                # ۲. ذخیره عکس‌ها در جدول ad_photos
-                for pos, photo_id in enumerate(ad_photos, start=1):
-                    db.execute("INSERT INTO ad_photos(ad_id, file_id, position) VALUES(?,?,?)", (ad_id, photo_id, pos))
-        except Exception as e:
-            logger.exception("DB error saving ad: %s", e)
-            await q.message.reply_text(f"❌ خطا در ذخیره آگهی: {e}")
-            return
-
-        if ADMIN_ID:
-            city = d.get('ad_city', '') or ''
-            neighborhood = d.get('ad_neighborhood', '') or ''
-            location = f"{city} - {neighborhood}" if neighborhood else city
-            admin_text = (
-                f"📢 <b>آگهی جدید برای تأیید</b>\n\n"
-                f"🆔 <code>{ad_id}</code>\n"
-                f"👤 {html.escape(q.from_user.full_name)} (ID: <code>{tg_uid}</code>)\n"
-                f"📂 {html.escape(d.get('ad_category',''))} - {html.escape(d.get('ad_subcategory',''))}\n"
-                f"📝 {html.escape(d.get('ad_title',''))}\n"
-                f"📄 {html.escape(d.get('ad_description',''))}\n"
-                f"💰 {html.escape(d.get('ad_price',''))}\n"
-                f"📍 {html.escape(location)}\n"
-                f"📞 {html.escape(ad_phone or 'ثبت نشده')}\n"
-                f"✈️ {html.escape(ad_telegram or 'ثبت نشده')}\n"
-            )
-            admin_kb = InlineKeyboardMarkup([[
-                InlineKeyboardButton("✅ تأیید و انتشار", callback_data=f"approve_ad:{ad_id}"),
-                InlineKeyboardButton("❌ رد آگهی", callback_data=f"reject_ad:{ad_id}"),
-            ]])
-            try:
-                # اگر عکس داشت، اول عکس‌ها را به صورت آلبوم می‌فرستیم
-                if ad_photos:
-                    from telegram import InputMediaPhoto
-                    media_group = [InputMediaPhoto(media=p, caption=admin_text if i == 0 else "", parse_mode="HTML") for i, p in enumerate(ad_photos)]
-                    await context.bot.send_media_group(chat_id=ADMIN_ID, media=media_group)
-                    # سپس دکمه‌های تایید را جداگانه می‌فرستیم (چون روی آلبوم نمی‌شود دکمه گذاشت)
-                    await context.bot.send_message(chat_id=ADMIN_ID, text="آیا این آگهی را تأیید می‌کنید؟", reply_markup=admin_kb)
-                else:
-                    await context.bot.send_message(chat_id=ADMIN_ID, text=admin_text, reply_markup=admin_kb, parse_mode="HTML")
-            except Exception:
-                logger.exception("Failed to send ad %s to admin", ad_id)
-
-        context.user_data.clear()
-        # غیرفعال کردن دکمه‌های پیام قبلی (حذف کیبورد)
-        try:
-            await q.message.edit_reply_markup(reply_markup=None)
-        except Exception:
-            pass
-        await q.message.reply_text(
-            "✅ آگهی شما ثبت شد و برای بررسی به اپراتور ارسال شد.\n"
-            "پس از تأیید، آگهی شما منتشر خواهد شد.",
-            reply_markup=main_keyboard(tg_uid),
-        )
-        return
-    # ---------- تأیید/رد آگهی توسط مدیر ----------
-    if data.startswith("approve_ad:") or data.startswith("reject_ad:"):
-        if not ADMIN_ID or tg_uid != ADMIN_ID:
-            return await q.message.reply_text("شما اجازه انجام این عملیات را ندارید.")
-        action, raw_id = data.split(":", 1)
-        ad_id = int(raw_id)
-        new_status = "approved" if action == "approve_ad" else "rejected"
-        with db_conn() as db:
-            db.execute("UPDATE ads SET status=? WHERE id=?", (new_status, ad_id))
-            ad = db.execute(
-                "SELECT a.title, a.category, a.city, pa.platform, pa.platform_uid FROM ads a JOIN platform_accounts pa ON pa.user_id=a.user_id WHERE a.id=? AND pa.platform=?",
-                (ad_id, PLATFORM),
-            ).fetchone()
-        if ad:
-            try:
-                if action == "approve_ad":
-                    await context.bot.send_message(chat_id=ad["platform_uid"], text=f"✅ آگهی شما با عنوان «{ad['title']}» تأیید و منتشر شد.\n📍 {ad['category']} - {ad['city']}")
-                else:
-                    await context.bot.send_message(chat_id=ad["platform_uid"], text=f"❌ متأسفانه آگهی شما با عنوان «{ad['title']}» رد شد.\nبرای اطلاعات بیشتر با پشتیبانی تماس بگیرید.")
-            except Exception:
-                logger.exception("Could not notify ad owner")
-        await q.message.reply_text(f"{'✅ تأیید' if action == 'approve_ad' else '❌ رد'} آگهی شماره {ad_id} انجام شد.")
-        return
-
-    # ---------- تأیید/رد آگهی استخدام ----------
-    if data.startswith("approve_job:"):
-        if not ADMIN_ID or tg_uid != ADMIN_ID:
-            return await q.message.reply_text("شما اجازه انجام این عملیات را ندارید.")
-        job_id = int(data.split(":", 1)[1])
-        with db_conn() as db:
-            db.execute("UPDATE jobs SET status='open' WHERE id=?", (job_id,))
-            job = db.execute("SELECT employer_id, title, specialty, city, headcount, cooperation, wage, description, contact_phone FROM jobs WHERE id=?", (job_id,)).fetchone()
-            employer_tg = db.execute("SELECT platform_uid FROM platform_accounts WHERE user_id=? AND platform=?", (job["employer_id"], PLATFORM)).fetchone() if job else None
-            recipients = db.execute(
-                "SELECT DISTINCT pa.platform_uid FROM platform_accounts pa JOIN users u ON u.id=pa.user_id JOIN specialties s ON s.user_id=u.id WHERE lower(u.city)=lower(?) AND lower(s.title) LIKE lower(?) AND u.id != ? AND pa.platform=?",
-                (job["city"], f"%{job['specialty']}%", job["employer_id"], PLATFORM),
-            ).fetchall() if job else []
-        if not job:
-            return await q.message.reply_text("آگهی پیدا نشد.")
-        if employer_tg:
-            try:
-                await context.bot.send_message(chat_id=employer_tg["platform_uid"], text=f"✅ آگهی استخدام شما با عنوان «{job['title']}» تأیید و منتشر شد.\n📍 {job['city']} — {job['specialty']}")
-            except Exception:
-                logger.exception("notify employer failed")
-
-        notice = (
-            f"📢 آگهی جدید همراه\n\n"
-            f"عنوان: {html.escape(job['title'])}\n"
-            f"تخصص: {html.escape(job['specialty'])}\n"
-            f"شهر: {html.escape(job['city'])}\n"
-            f"تعداد نیرو: {job['headcount']}\n"
-            f"همکاری: {html.escape(job['cooperation'])}\n"
-            f"دستمزد: {html.escape(job['wage'])}\n"
-        )
-        if job["contact_phone"]:
-            safe = html.escape(job["contact_phone"])
-            href = re.sub(r"[^\d+]", "", job["contact_phone"])
-            notice += f"📞 شماره تماس: <a href='tel:{href}'>{safe}</a>\n"
-        notice += f"\nشرح: {html.escape(job['description'])}"
-
-        sent = 0
-        for row in recipients:
-            try:
-                await context.bot.send_message(chat_id=row["platform_uid"], text=notice, parse_mode="HTML")
-                sent += 1
-            except Exception:
-                logger.exception("notify user failed")
-        await q.message.reply_text(f"✅ آگهی شماره {job_id} تأیید و منتشر شد.\nپیام برای {sent} عضو مرتبط ارسال شد.")
-        return
-
-    if data.startswith("reject_job:"):
-        if not ADMIN_ID or tg_uid != ADMIN_ID:
-            return await q.message.reply_text("شما اجازه انجام این عملیات را ندارید.")
-        job_id = int(data.split(":", 1)[1])
-        with db_conn() as db:
-            db.execute("UPDATE jobs SET status='rejected' WHERE id=?", (job_id,))
-            row = db.execute("SELECT j.title, pa.platform_uid FROM jobs j JOIN platform_accounts pa ON pa.user_id=j.employer_id WHERE j.id=? AND pa.platform=?", (job_id, PLATFORM)).fetchone()
-        if row:
-            try:
-                await context.bot.send_message(chat_id=row["platform_uid"], text=f"❌ متأسفانه آگهی استخدام شما با عنوان «{row['title']}» رد شد.\nبرای اطلاعات بیشتر با پشتیبانی تماس بگیرید.")
-            except Exception:
-                logger.exception("notify employer failed")
-        await q.message.reply_text(f"❌ آگهی شماره {job_id} رد شد.")
-        return
-
-    # ---------- جستجوی آگهی ----------
-    if data == "search_ads":
-        context.user_data["ad_search_city"] = None
-        context.user_data["flow"] = "ad_search_city"
-        await q.message.reply_text(
-            " ابتدا نام شهر مورد نظر را بنویسید:"
-        )
-        return
-
-    if data == "ad_search_city_manual":
-        city = context.user_data.get("ad_search_city_query", "").strip()
-        if not city:
-            return await q.message.reply_text("❌ شهر مشخص نشد.")
-        context.user_data["ad_search_city"] = city
-        context.user_data["flow"] = None
-        await show_ad_search_options(q.message, city)
-        return
-
-    if data.startswith("pick:adsearchcity:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        city = values[idx]
-        context.user_data["ad_search_city"] = city
-        context.user_data["flow"] = None
-        await show_ad_search_options(q.message, city)
-        return   
-
-    if data.startswith("pick:adsearchspec:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        query = values[idx]
-        
-        with db_conn() as db:
-            ads = db.execute(
-                "SELECT * FROM ads WHERE status='approved' AND (title LIKE ? OR description LIKE ? OR subcategory LIKE ? OR category LIKE ?) ORDER BY created_at DESC LIMIT 20",
-                (f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"),
-            ).fetchall()
-            
-        if not ads:
-            await q.message.reply_text(f"هیچ آگهی تأییدشده‌ای با عبارت «{query}» پیدا نشد.", reply_markup=main_keyboard(tg_uid))            
-            return
-            
-        await q.message.reply_text(f"🔎 {len(ads)} آگهی برای «{query}» پیدا شد:")
-        
-        for ad in ads:
-            ad_dict = dict(ad)
-            ad_id = ad_dict["id"]
-            
-            # خواندن عکس‌های این آگهی از دیتابیس
-            with db_conn() as db:
-                photos = db.execute("SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position", (ad_id,)).fetchall()
+        await q.message.reply_text(text)
+        if photos:
             photo_ids = [p["file_id"] for p in photos]
-            
-            title = html.escape(ad_dict.get("title") or "بدون عنوان")
-            category = html.escape(ad_dict.get("category") or "")
-            subcategory = html.escape(ad_dict.get("subcategory") or "")
-            city = html.escape(ad_dict.get("city") or "")
-            price = html.escape(ad_dict.get("price") or "توافقی")
-            description = html.escape(ad_dict.get("description") or "")
-            contact_phone = (ad_dict.get("contact_phone") or "").strip()
-            contact_telegram = (ad_dict.get("contact_telegram") or "").strip()
-            
+            if len(photo_ids) == 1:
+                await q.message.reply_photo(photo=photo_ids[0])
+            else:
+                from telegram import InputMediaPhoto
+                media_group = [InputMediaPhoto(media=pid) for pid in photo_ids]
+                await q.message.reply_media_group(media=media_group)
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("📝 عنوان", callback_data=f"user_edit_ad_field:title:{ad_id}"),
+             InlineKeyboardButton("📄 توضیحات", callback_data=f"user_edit_ad_field:desc:{ad_id}")],
+            [InlineKeyboardButton("💰 قیمت", callback_data=f"user_edit_ad_field:price:{ad_id}"),
+             InlineKeyboardButton("📍 شهر", callback_data=f"user_edit_ad_field:city:{ad_id}")],
+            [InlineKeyboardButton("🏘 محله", callback_data=f"user_edit_ad_field:neighborhood:{ad_id}"),
+             InlineKeyboardButton("📞 تماس", callback_data=f"user_edit_ad_field:phone:{ad_id}")],
+            [InlineKeyboardButton("✈️ تلگرام", callback_data=f"user_edit_ad_field:telegram:{ad_id}"),
+             InlineKeyboardButton("📷 مدیریت تصاویر", callback_data=f"user_ad_manage_photos:{ad_id}")],
+            [InlineKeyboardButton("🔙 بازگشت", callback_data="user_ads_menu")],
+        ])
+        await q.message.reply_text("کدام بخش را می‌خواهید ویرایش کنید؟", reply_markup=kb)
+        return    
+
+        # ---------- مدیریت آگهی‌های کاربر ----------
+async def user_ads_menu(update, context):
+    q = update.callback_query
+    tg_uid = q.from_user.id
+    user = get_or_create_user(PLATFORM, tg_uid)
+    uid = user["id"]
+
+    with db_conn() as db:
+        ads = db.execute(
+            "SELECT * FROM ads WHERE user_id=? ORDER BY id DESC LIMIT 20",
+            (uid,),
+        ).fetchall()
+        if not ads:
+            await q.message.reply_text("شما هنوز آگهی ثبت نکرده‌اید.")
+            return
+
+        for ad in ads:
+            photos_count = db.execute(
+                "SELECT COUNT(*) as c FROM ad_photos WHERE ad_id=?", (ad["id"],)
+            ).fetchone()["c"]
+            status_fa = {
+                "pending": "در انتظار تأیید",
+                "approved": "تأیید شده",
+                "rejected": "رد شده",
+            }.get(ad["status"], ad["status"])
             text = (
-                f"📢 <b>{title}</b>\n"
-                f"━━━━━━━━━━━━━━\n"
-                f"📂 {category} - {subcategory}\n"
-                f"📍 {city}\n"
-                f"💰 {price}\n"
-                f"📝 {description}\n"
+                f"📢 آگهی #{ad['id']} — {status_fa}\n"
+                f"📝 عنوان: {ad['title']}\n"
+                f"📂 دسته: {ad['category']} → {ad['subcategory']}\n"
+                f"💰 قیمت: {ad['price']}\n"
+                f"📍 شهر: {ad['city']}" + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "") + "\n"
+                f"📄 توضیحات: {ad['description']}\n"
+                f"📞 تماس: {ad['contact_phone'] or '—'} | ✈️ {ad['contact_telegram'] or '—'}\n"
+                f"📷 تعداد عکس: {photos_count}"
             )
-            if contact_phone:
-                text += f"📞 <code>{html.escape(contact_phone)}</code>\n"
-            if contact_telegram:
-                text += f"✈️ {html.escape(contact_telegram)}\n"
-                
-            # ساخت کیبورد برای زیر آلبوم
-            keyboard = []
-            if contact_telegram:
-                tg_uname = contact_telegram.replace("@", "").strip()
-                if re.fullmatch(r"[A-Za-z0-9_]{4,32}", tg_uname):
-                    keyboard.append([InlineKeyboardButton("💬 راه ارتباطی", url=f"https://t.me/{tg_uname}")])
-            reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
-
-            # 👇 ارسال آگهی دقیقاً مثل تصویر (آلبوم با کپشن)
-            if photo_ids:
-                try:
-                    if len(photo_ids) == 1:
-                        # اگر فقط ۱ عکس داشت
-                        await q.message.reply_photo(
-                            photo=photo_ids[0], caption=text, reply_markup=reply_markup, parse_mode="HTML"
-                        )
-                    else:
-                        # اگر چند عکس داشت (آلبوم)
-                        from telegram import InputMediaPhoto
-                        media_group = [
-                            InputMediaPhoto(media=p, caption=text if i == 0 else "", parse_mode="HTML") 
-                            for i, p in enumerate(photo_ids)
-                        ]
-                        await q.message.reply_media_group(media=media_group)
-                        # چون تلگرام اجازه نمی‌دهد روی آلبوم دکمه بگذاریم، دکمه را جداگانه می‌فرستیم
-                        if reply_markup:
-                            await q.message.reply_text("برای ارتباط با آگهی دهنده کلیک کنید:", reply_markup=reply_markup)
-                    continue # برو سراغ آگهی بعدی
-                except Exception as e:
-                    logger.exception("send ad album failed: %s", e)
-            
-            # اگر آگهی عکس نداشت، فقط متن بفرست
-            await q.message.reply_text(text, reply_markup=reply_markup, parse_mode="HTML")
-                
-            await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
-            return
-        
-    # ---------- منوی اصلی ----------
-    if data == "browse_jobs":
-        context.user_data.clear()
-        if not user or not user["name"]:
-            context.user_data["reg_role"] = "worker"
-            context.user_data["flow"] = "register_name"
-            await q.message.reply_text(
-                "برای استفاده از این بخش، پروفایل خود را تکمیل کنید.\n"
-                "این کار فقط چند لحظه طول می‌کشد ولی به ما کمک می‌کند\n"
-                "تا بهترین شغل‌ها را به شما پیشنهاد دهیم.\n\n"
-                "لطفاً نام و نام خانوادگی خود را بنویسید:"
-            )
-            return
-        context.user_data["flow"] = "job_search_category"
-        await q.message.reply_text("🔎 شغل یا تخصص خود را بنویسید:")
-        return
-
-    if data == "search_workers":
-        context.user_data.clear()
-        context.user_data["flow"] = "worker_search_specialty"
-        await q.message.reply_text("چه تخصصی را جستجو میکنی ؟")
-        return
-
-    if data == "new_job":
-        context.user_data.clear()
-        context.user_data["flow"] = "job_title"
-        await q.message.reply_text(
-            "عنوان آگهی استخدام را بنویسید:\n"
-            "مثلاً: «استخدام جوشکار آرگون»، «استخدام منشی خانم»"
-        )
-        return
-
-    if data == "new_ad":
-        context.user_data.clear()
-        context.user_data["flow"] = "ad_category"
-        await q.message.reply_text("لطفاً دسته‌بندی آگهی خود را انتخاب کنید:", reply_markup=ad_category_keyboard())
-        return
-
-    # ---------- مشاهده پروفایل ----------
-    if data.startswith("view_profile:"):
-        try:
-            target_uid = int(data.split(":", 1)[1])
-        except (ValueError, IndexError):
-            return await q.message.reply_text("❌ شناسه کاربر نامعتبر است.")
-        await send_profile(q.message, target_uid, owner_view=False)
-        return
-
-    # ---------- درخواست همکاری ----------
-    if data.startswith("apply:"):
-        job_id = int(data.split(":", 1)[1])
-        if not user["name"]:
-            return await q.message.reply_text("برای درخواست همکاری ابتدا پروفایلت را بساز: /start")
-        with db_conn() as db:
-            job = db.execute("SELECT * FROM jobs WHERE id=? AND status='open'", (job_id,)).fetchone()
-            if not job:
-                return await q.message.reply_text("این آگهی دیگر فعال نیست.")
-            if job["employer_id"] == uid:
-                return await q.message.reply_text("نمی‌توانی برای آگهی خودت درخواست بفرستی.")
-            try:
-                db.execute("INSERT INTO applications(job_id,applicant_id) VALUES(?,?)", (job_id, uid))
-            except sqlite3.IntegrityError:
-                return await q.message.reply_text("قبلاً برای این آگهی درخواست فرستاده‌ای.")
-            employer_id = job["employer_id"]
-            job_title = job["title"]
-            employer_tg = db.execute("SELECT platform_uid FROM platform_accounts WHERE user_id=? AND platform=?", (employer_id, PLATFORM)).fetchone()
-
-        await q.message.reply_text("✅ درخواست همکاری‌ات ثبت شد.")
-
-        applicant_phone = user["phone"] or ""
-        applicant_tg = user["telegram_username"] or ""
-        phone_public = bool(user["phone_public"])
-        tg_public = bool(user["telegram_public"])
-
-        notice = (
-            f"🔔 <b>درخواست همکاری جدید</b>\n"
-            f"━━━━━━━━━━━━━━\n"
-            f"📢 آگهی: {html.escape(job_title)}\n"
-            f"👤 متقاضی: {html.escape(user['name'] or 'بدون نام')}\n"
-            f"📍 شهر: {html.escape(user['city'] or 'نامشخص')} {('- ' + html.escape(user['country'])) if user['country'] else ''}\n"
-        )
-        if applicant_phone and phone_public:
-            href = re.sub(r"[^\d+]", "", applicant_phone)
-            notice += f"📞 تلفن: <a href='tel:{href}'>{html.escape(applicant_phone)}</a>\n"
-        elif applicant_phone:
-            notice += "📞 تلفن: 🔒 (مخفی)\n"
-        else:
-            notice += "📞 تلفن: ثبت نشده\n"
-        if applicant_tg and tg_public:
-            clean = applicant_tg.replace("@", "")
-            notice += f"✈️ تلگرام: <a href='https://t.me/{html.escape(clean)}'>{html.escape(applicant_tg)}</a>\n"
-        elif applicant_tg:
-            notice += "✈️ تلگرام: 🔒 (مخفی)\n"
-        else:
-            notice += "✈️ تلگرام: ثبت نشده\n"
-        notice += "━━━━━━━━━━━━━━\nبرای مشاهده رزومه کامل، از دکمه زیر استفاده کنید."
-
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("📄 مشاهده رزومه متقاضی", callback_data=f"view_profile:{uid}")]])
-        if employer_tg:
-            try:
-                await context.bot.send_message(chat_id=employer_tg["platform_uid"], text=notice, reply_markup=kb, parse_mode="HTML", disable_web_page_preview=True)
-            except Exception:
-                logger.exception("notify employer failed")
-        return
-
-    # ---------- pick: workerspec / jobspec / jobcity / jobsearch / workersearch ----------
-    if data.startswith("pick:workerspec:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen = values[idx]
-        context.user_data["worker_specialty"] = chosen
-        context.user_data["flow"] = "worker_search_city"
-        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nلطفاً نام شهر را بنویسید:")        
-        return
-
-    if data.startswith("pick:jobspec:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen = values[idx]
-        context.user_data["job_specialty"] = chosen
-        context.user_data["flow"] = "job_city"
-        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nآگهی برای کدام شهر است؟")        
-        return
-
-    if data.startswith("pick:jobcity:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen = values[idx]
-        context.user_data["job_city"] = chosen
-        context.user_data["flow"] = "job_count"
-        await q.message.reply_text(f"شهر «{chosen}» ثبت شد.\n\nچند نفر نیروی کار نیاز داری؟ فقط عدد بنویسید:")
-        return
-
-    if data.startswith("pick:jobsearchspec:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen = values[idx]
-        context.user_data["job_search_specialty"] = chosen
-        context.user_data["flow"] = "job_search_city"
-        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nحالا نام شهر را بنویسید:")
-        return
-
-    if data.startswith("pick:jobsearchcity:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen_city = values[idx]
-        specialty = context.user_data.get("job_search_specialty", "")
-        with db_conn() as db:
-            jobs = db.execute(
-                "SELECT * FROM jobs WHERE status='open' AND lower(city)=lower(?) AND lower(specialty) LIKE lower(?) ORDER BY created_at DESC LIMIT 20",
-                (chosen_city, f"%{specialty}%"),
-            ).fetchall()
-        context.user_data.pop("flow", None)
-        if not jobs:
-            await q.message.reply_text(f"شغلی در «{chosen_city}» با تخصص «{specialty}» پیدا نشد.", reply_markup=main_keyboard(tg_uid))
-
-            return
-        await q.message.reply_text(f"🔎 {len(jobs)} آگهی استخدام برای «{specialty}» در «{chosen_city}» پیدا شد:")
-        for job in jobs:
-            jd = dict(job)
-            text = (
-                f"📢 <b>{html.escape(jd['title'])}</b>\n"
-                f"━━━━━━━━━━━━━━\n"
-                f"🧰 {html.escape(jd['specialty'])}\n"
-                f"📍 {html.escape(jd['city'])}\n"
-                f"👥 تعداد: {jd['headcount']}\n"
-                f"💼 همکاری: {html.escape(jd['cooperation'])}\n"
-                f"💰 دستمزد: {html.escape(jd['wage'])}\n"
-                f"📝 {html.escape(jd['description'])}\n"
-            )
-            if jd.get("contact_phone"):
-                text += f"📞 {html.escape(jd['contact_phone'])}\n"
-            if jd.get("contact_telegram"):
-                text += f"✈️ {html.escape(jd['contact_telegram'])}\n"
-            await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📨 درخواست همکاری", callback_data=f"apply:{jd['id']}")]]), parse_mode="HTML")
-        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
-        return
-
-        # ---------- حالت دستی (شهر تایپ‌شده توسط کاربر) ----------
-    if data == "pick:workersearchcity_manual":
-        chosen_city = context.user_data.get("worker_search_city", "")
-        if not chosen_city:
-            return await q.message.reply_text("شهر نامعتبر است؛ دوباره تلاش کن.")
-        # ارسال درخواست به ادمین
-        await request_catalog_addition(context, uid, "city", chosen_city)
-        specialty = (context.user_data.get("worker_specialty", "") or "").strip()
-        context.user_data["flow"] = None
-        # ادامه جستجو (همان کد pick:workersearchcity)
-        query_norm = norm(specialty)
-        q_words = [w for w in query_norm.split() if len(w) >= 2]
-        with db_conn() as db:
-            all_workers = db.execute(
-                "SELECT DISTINCT u.id, s.title FROM users u "
-                "JOIN specialties s ON s.user_id=u.id "
-                "WHERE lower(u.city)=lower(?) "
-                "AND u.name != '' AND u.role = 'worker'",
-                (chosen_city,),
-            ).fetchall()
-        workers = []
-        for w in all_workers:
-            t_norm = norm(w["title"] or "")
-            t_words = set(t_norm.split())
-            if t_norm == query_norm or (q_words and all(qw in t_words for qw in q_words)):
-                workers.append(w["id"])
-        if not workers and q_words:
-            for w in all_workers:
-                t_norm = norm(w["title"] or "")
-                if not t_norm:
-                    continue
-                if difflib.SequenceMatcher(None, query_norm, t_norm).ratio() >= 0.90:
-                    workers.append(w["id"])
-        workers = workers[:10]
-        if not workers:
-            await q.message.reply_text(
-                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
-                reply_markup=main_keyboard(tg_uid),
-            )
-            return
-        await q.message.reply_text(
-            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
-        )
-        for wid in workers:
-            await send_profile(q.message, wid, owner_view=False)
-        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
-        return
-
-    # ---------- حالت کاتالوگ (شهر از لیست) ----------
-    if data.startswith("pick:workersearchcity:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen_city = values[idx]
-        specialty = (context.user_data.get("worker_specialty", "") or "").strip()
-        context.user_data["flow"] = None
-
-        query_norm = norm(specialty)
-        q_words = [w for w in query_norm.split() if len(w) >= 2]
-
-        with db_conn() as db:
-            all_workers = db.execute(
-                "SELECT DISTINCT u.id, s.title FROM users u "
-                "JOIN specialties s ON s.user_id=u.id "
-                "WHERE lower(u.city)=lower(?) "
-                "AND u.name != '' AND u.role = 'worker'",
-                (chosen_city,),
-            ).fetchall()
-
-        workers = []
-        for w in all_workers:
-            t_norm = norm(w["title"] or "")
-            t_words = set(t_norm.split())
-            if t_norm == query_norm or (q_words and all(qw in t_words for qw in q_words)):
-                workers.append(w["id"])
-
-        if not workers and q_words:
-            for w in all_workers:
-                t_norm = norm(w["title"] or "")
-                if not t_norm:
-                    continue
-                if difflib.SequenceMatcher(None, query_norm, t_norm).ratio() >= 0.90:
-                    workers.append(w["id"])
-
-        workers = workers[:10]
-
-        if not workers:
-            await q.message.reply_text(
-                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
-                reply_markup=main_keyboard(tg_uid),
-            )
-            return
-
-        await q.message.reply_text(
-            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
-        )
-        for wid in workers:
-            await send_profile(q.message, wid, owner_view=False)
-        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
-        return
-    if data == "use_my_phone":
-        context.user_data["job_contact"] = user["phone"] if user else ""
-        context.user_data["flow"] = "job_telegram"
-        buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_job_telegram")]]
-        if q.from_user.username:
-            buttons.append([InlineKeyboardButton(f"ثبت آیدی من: @{q.from_user.username}", callback_data="use_my_telegram")])
-        else:
-            buttons.append([InlineKeyboardButton(f"ثبت آیدی من (ID: {tg_uid})", callback_data="use_my_telegram")])
-        await q.message.reply_text("آیدی تلگرام خود را وارد کنید (اختیاری):", reply_markup=InlineKeyboardMarkup(buttons))
-        return
-
-    if data == "skip_job_telegram":
-        context.user_data["job_telegram"] = ""
-        context.user_data["flow"] = "job_confirm"
-        preview = _build_job_preview(context.user_data, "")
-        await q.message.reply_text(preview, reply_markup=_job_confirm_keyboard(), parse_mode="HTML")
-        return
-
-    if data == "use_my_telegram":
-        username = q.from_user.username
-        tg_value = f"@{username}" if username else f"ID: {tg_uid}"
-        context.user_data["job_telegram"] = tg_value
-        context.user_data["flow"] = "job_confirm"
-        preview = _build_job_preview(context.user_data, tg_value)
-        await q.message.reply_text(preview, reply_markup=_job_confirm_keyboard(), parse_mode="HTML")
-        return
-
-    if data == "confirm_job":
-        d = context.user_data
-        job_contact = (d.get("job_contact", "") or "").strip()
-        job_telegram = (d.get("job_telegram", "") or "").strip()
-
-        try:
-            with db_conn() as db:
-                cur = db.execute(
-                    "INSERT INTO jobs(employer_id, title, description, specialty, category, city, headcount, cooperation, wage, contact_phone, contact_telegram, status) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending')",
-                    (uid, d.get("job_title", "بدون عنوان"), d.get("job_description", "بدون توضیحات"),
-                     d.get("job_specialty", "نامشخص"), d.get("job_category", "عمومی"),
-                     d.get("job_city", "نامشخص"), d.get("job_count", 1), d.get("job_cooperation", "توافقی"),
-                     d.get("job_wage", "توافقی"), job_contact, job_telegram),
-                )
-                job_id = cur.lastrowid
-        except Exception as e:
-            logger.exception("DB error saving job: %s", e)
-            await q.message.reply_text(f"❌ خطا در ذخیره آگهی: {e}")
-            return
-
-        if ADMIN_ID:
-            admin_text = (
-                f"📢 <b>آگهی استخدام جدید برای تأیید</b>\n\n"
-                f"🆔 <code>{job_id}</code>\n"
-                f"👤 {html.escape(q.from_user.full_name)} (ID: <code>{tg_uid}</code>)\n"
-                f"📝 {html.escape(d.get('job_title',''))}\n"
-                f"📄 {html.escape(d.get('job_description',''))}\n"
-                f"🧰 {html.escape(d.get('job_specialty',''))}\n"
-                f"📍 {html.escape(d.get('job_city',''))}\n"
-                f"👥 {d.get('job_count','')}\n"
-                f"💼 {html.escape(d.get('job_cooperation',''))}\n"
-                f"💰 {html.escape(d.get('job_wage',''))}\n"
-                f"📞 {html.escape(job_contact or 'ثبت نشده')}\n"
-                f"✈️ {html.escape(job_telegram or 'ثبت نشده')}\n"
-            )
-            admin_kb = InlineKeyboardMarkup([[
-                InlineKeyboardButton("✅ تأیید و انتشار", callback_data=f"approve_job:{job_id}"),
-                InlineKeyboardButton("❌ رد آگهی", callback_data=f"reject_job:{job_id}"),
-            ]])
-            try:
-                await context.bot.send_message(chat_id=ADMIN_ID, text=admin_text, reply_markup=admin_kb, parse_mode="HTML")
-            except Exception:
-                logger.exception("Failed to send job %s to admin", job_id)
-
-        context.user_data.clear()
-        try:
-            await q.message.edit_reply_markup(reply_markup=None)
-        except Exception:
-            pass
-        await q.message.reply_text(
-            "✅ آگهی استخدام شما ثبت شد و برای بررسی به اپراتور ارسال شد.\n"
-            "پس از تأیید، آگهی شما منتشر خواهد شد.",
-            reply_markup=main_keyboard(tg_uid),
-        )
-        return
-
-    # ---------- approve_catalog ----------
-    if data.startswith("approve_catalog:"):
-        if not ADMIN_ID or tg_uid != ADMIN_ID:
-            return await q.message.reply_text("اجازه انجام این عملیات را نداری.")
-        try:
-            request_id = int(data.split(":", 1)[1])
-        except (ValueError, IndexError):
-            return await q.message.reply_text("درخواست نامعتبر است.")
-        with db_conn() as db:
-            request = db.execute("SELECT * FROM catalog_requests WHERE id=? AND status='pending'", (request_id,)).fetchone()
-            if not request:
-                return await q.message.reply_text("این درخواست قبلاً بررسی شده یا وجود ندارد.")
-            if request["kind"] == "city":
-                db.execute("INSERT OR IGNORE INTO catalog_cities(country,name) VALUES(?,?)", (request["country"], request["value"]))
-            elif request["kind"] == "specialty":
-                db.execute("INSERT OR IGNORE INTO catalog_specialties(category,name) VALUES(?,?)", (request["category"] or "عمومی", request["value"]))
-            db.execute("UPDATE catalog_requests SET status='approved' WHERE id=?", (request_id,))
-        await q.message.reply_text("✅ درخواست تأیید و به فهرست اضافه شد.")
-        return
-
-    if data == "add_specialty":
-        context.user_data["flow"] = "register_specialty_search"
-        await q.message.reply_text("نام تخصص جدید را بنویسید:")
-        return
-
-    # ---------- انتخاب نقش (در صورت نیاز) ----------
-    if data.startswith("pick:role:"):
-        role = data.split(":")[2]
-        context.user_data["reg_role"] = role
-        context.user_data["flow"] = "register_language"
-        
-        await q.message.reply_text(
-            "لطفاً زبان مورد نظر خود را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🇮🇷 فارسی", callback_data="set_lang:fa")],
-                [InlineKeyboardButton("🇬🇧 English", callback_data="set_lang:en")],
-                [InlineKeyboardButton("🇸🇦 العربية", callback_data="set_lang:ar")],
-                [InlineKeyboardButton("🇹🇷 Türkçe", callback_data="set_lang:tr")],
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🖼 تصاویر", callback_data=f"user_ad_photos:{ad['id']}"),
+                 InlineKeyboardButton("✏️ اصلاح کامل", callback_data=f"user_edit_ad:{ad['id']}")],
+                [InlineKeyboardButton("🗑 حذف آگهی", callback_data=f"user_delete_ad:{ad['id']}")],
             ])
-        )
-        return
+            await q.message.reply_text(text, reply_markup=kb)
 
 
 # ============================================================
@@ -3838,21 +2474,20 @@ async def admin_list_users(update: Update, context: ContextTypes.DEFAULT_TYPE, p
 async def admin_list_ads(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
     """لیست آگهی‌های در انتظار تأیید"""
     q = update.callback_query
-    if q:
-        await q.answer()
-        target = q.message
-    else:
-        target = update.message
+    target = q.message if q else update.message
 
     if update.effective_user.id != ADMIN_ID:
         return
 
     per_page = 5
     with db_conn() as db:
-        total = db.execute("SELECT COUNT(*) as c FROM ads WHERE status='pending'").fetchone()["c"]
+        total = db.execute(
+            "SELECT COUNT(*) as c FROM ads WHERE status='pending'"
+        ).fetchone()["c"]
         ads = db.execute(
-            "SELECT a.*, u.name as user_name, u.phone as user_phone "
-            "FROM ads a JOIN users u ON a.user_id=u.id "
+            "SELECT a.*, u.name as user_name, u.phone as user_phone, "
+            "(SELECT COUNT(*) FROM ad_photos p WHERE p.ad_id = a.id) as photos_count "
+            "FROM ads a JOIN users u ON a.user_id = u.id "
             "WHERE a.status='pending' ORDER BY a.id DESC LIMIT ? OFFSET ?",
             (per_page, page * per_page),
         ).fetchall()
@@ -3862,21 +2497,25 @@ async def admin_list_ads(update: Update, context: ContextTypes.DEFAULT_TYPE, pag
         return
 
     for ad in ads:
+        location = ad['city'] + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
         text = (
             f"📢 آگهی #{ad['id']}\n"
             f"👤 {ad['user_name'] or 'بی‌نام'} (ID: {ad['user_id']})\n"
             f"📂 {ad['category']} → {ad['subcategory']}\n"
-            f"📝 {ad['title']}\n"
-            f"📍 {ad['city']}\n"
+            f"📝 عنوان: {ad['title']}\n"
+            f"📄 توضیحات: {ad['description']}\n"
+            f"📍 {location}\n"
             f"💰 {ad['price']}\n"
             f"📞 {ad['contact_phone'] or '—'}\n"
             f"✈️ {ad['contact_telegram'] or '—'}\n"
+            f"📷 تعداد عکس: {ad['photos_count']}\n"
             f"🗓 {_to_jalali(ad['created_at'])}"
         )
         kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("✅ تأیید", callback_data=f"admin_approve_ad:{ad['id']}"),
-             InlineKeyboardButton("❌ رد", callback_data=f"admin_reject_ad:{ad['id']}")],
-            [InlineKeyboardButton("🗑 حذف کامل", callback_data=f"admin_delete_ad:{ad['id']}")],
+            [InlineKeyboardButton("🖼 تصاویر", callback_data=f"view_ad_photos:{ad['id']}"),
+             InlineKeyboardButton("✅ تأیید", callback_data=f"admin_approve_ad:{ad['id']}")],
+            [InlineKeyboardButton("❌ رد", callback_data=f"admin_reject_ad:{ad['id']}"),
+             InlineKeyboardButton("🗑 حذف کامل", callback_data=f"admin_delete_ad:{ad['id']}")],
         ])
         await target.reply_text(text, reply_markup=kb)
 
@@ -4700,11 +3339,10 @@ async def admin_view_user(update: Update, context: ContextTypes.DEFAULT_TYPE, us
     )
 
     kb = InlineKeyboardMarkup([
-    [InlineKeyboardButton("✉️ ارسال پیام به کاربر", callback_data=f"admin_msg_user:{user_id}")],
-    [InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"show_portfolio:{user_id}")],
-    [InlineKeyboardButton("🖼 مشاهده رزومه/پروفایل گرافیکی", callback_data=f"show_profile_admin:{user_id}")],
-    [InlineKeyboardButton("🔙 بازگشت به لیست کاربران", callback_data="admin_users:0")],
-    ])
+    [InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"admin_user_portfolio:{user_id}"),
+    InlineKeyboardButton("📢 آگهی‌ها", callback_data=f"admin_user_ads:{user_id}")],
+    [InlineKeyboardButton("✉️ پیام به کاربر", callback_data=f"admin_msg_user:{user_id}")],
+])
     await target.reply_text(text, reply_markup=kb)    
 
 async def admin_message_user_start(update: Update, context: ContextTypes.DEFAULT_TYPE, user_id: int):
