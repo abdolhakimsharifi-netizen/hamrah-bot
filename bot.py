@@ -3390,10 +3390,14 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("pick:workerspec:"):
         idx = int(data.split(":")[2])
         values = context.user_data.get("last_choices", [])
+        if idx < 0 or idx >= len(values):
+            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen = values[idx]
         context.user_data["worker_search_specialty"] = chosen
         context.user_data["flow"] = "worker_search_city"
-        await q.message.reply_text(...)
+        await q.message.reply_text(
+            f"تخصص «{chosen}» انتخاب شد.\n\nنام شهر محل سکونت خود را بنویسید:"
+        )
         return
 
     if data.startswith("pick:jobspec:"):
