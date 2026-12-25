@@ -1764,7 +1764,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             matches.insert(0, query)
         await request_catalog_addition(context, uid, "city", query)
         context.user_data["last_choices"] = matches
-        context.user_data["flow"] = "worker_search_city_confirm"
+        context.user_data["flow"] = None
         await update.message.reply_text(
             "لطفاً شهر مورد نظر را انتخاب کنید:",
             reply_markup=worker_search_city_keyboard(matches),
