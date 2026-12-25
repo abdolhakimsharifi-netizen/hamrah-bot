@@ -2050,7 +2050,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         target_uid = int(data.split(":")[1])
         with db_conn() as db:
             samples = db.execute(
-                "SELECT id, file_id, caption FROM portfolio WHERE user_id=? AND caption!='__profile_photo__' ORDER BY id DESC",
+                "SELECT id, file_id, caption FROM portfolio "
+                "WHERE user_id=? AND caption!='__profile_photo__' ORDER BY id DESC",
                 (target_uid,),
             ).fetchall()
         if not samples:
@@ -2061,9 +2062,16 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("🗑 حذف نمونه‌کار", callback_data=f"admin_delete_portfolio:{s['id']}")
             ]])
             try:
-                await q.message.reply_photo(photo=s["file_id"], caption=s["caption"] or "نمونه‌کار", reply_markup=kb)
+                await q.message.reply_photo(
+                    photo=s["file_id"],
+                    caption=s["caption"] or "نمونه‌کار",
+                    reply_markup=kb,
+                )
             except Exception:
-                await q.message.reply_text(f"نمونه‌کار #{s['id']} (عکس قابل نمایش نیست)", reply_markup=kb)
+                await q.message.reply_text(
+                    f"نمونه‌کار #{s['id']} (عکس قابل نمایش نیست)",
+                    reply_markup=kb,
+                )
         return
 
     if data.startswith("admin_delete_portfolio:"):
