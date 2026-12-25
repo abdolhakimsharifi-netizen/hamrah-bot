@@ -1939,6 +1939,60 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "ignore":
         return
 
+        # ---------- منوی اصلی ----------
+    if data == "main_menu":
+        context.user_data.clear()
+        await q.message.reply_text(
+            "منوی اصلی:",
+            reply_markup=main_keyboard(tg_uid),
+        )
+        return
+
+    if data == "new_ad":
+        context.user_data.clear()
+        context.user_data["flow"] = "ad_category"
+        await q.message.reply_text(
+            "دسته‌بندی آگهی را انتخاب کنید:",
+            reply_markup=ad_category_keyboard(),
+        )
+        return
+
+    if data == "search_ads":
+        context.user_data.clear()
+        context.user_data["flow"] = "ad_search_city"
+        await q.message.reply_text(
+            "نام شهر را وارد کنید یا انتخاب کنید:"
+        )
+        return
+
+    if data == "browse_jobs":
+        context.user_data.clear()
+        context.user_data["flow"] = "job_search_category"
+        await q.message.reply_text(
+            "تخصص موردنظر برای جستجوی کار را وارد کنید:"
+        )
+        return
+
+    if data == "search_workers":
+        context.user_data.clear()
+        context.user_data["flow"] = "worker_search_specialty"
+        await q.message.reply_text(
+            "تخصص نیروی کار موردنظر را وارد کنید:"
+        )
+        return
+
+    if data == "new_job":
+        context.user_data.clear()
+        context.user_data["flow"] = "job_title"
+        await q.message.reply_text(
+            "۱_ عنوان شغلی را بنویسید:"
+        )
+        return
+
+    if data == "my_profile":
+        await send_profile(q.message, uid, owner_view=True)
+        return    
+
         # ---------- انتخاب شهر از لیست (ثبت آگهی) ----------
     if data.startswith("pick:adcity:"):
         idx = int(data.split(":")[2])
