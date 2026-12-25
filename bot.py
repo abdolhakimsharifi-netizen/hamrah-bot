@@ -3512,6 +3512,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ).fetchall()
 
             # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
+                        # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
             if not workers:
                 all_workers = db.execute(
                     "SELECT DISTINCT u.id, u.name, s.title FROM users u "
@@ -3522,14 +3523,28 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ).fetchall()
 
                 matched_specialties = catalog_matches("specialties", "", "", specialty, limit=10)
-                matched_set = set(s.lower() for s in matched_specialties)
+                matched_set = set(norm(s) for s in matched_specialties)
+                query_norm = norm(specialty)
 
                 matched_ids = set()
                 for w in all_workers:
-                    if w["title"] and any(m in w["title"].lower() for m in matched_set):
+                    title_norm = norm(w["title"] or "")
+                    if not title_norm:
+                        continue
+                    if title_norm in matched_set:
+                        matched_ids.add(w["id"])
+                        continue
+                    q_words = [x for x in query_norm.split() if len(x) >= 3]
+                    t_words = set(title_norm.split())
+                    if q_words and all(qw in t_words for qw in q_words):
+                        matched_ids.add(w["id"])
+                        continue
+                    if difflib.SequenceMatcher(None, query_norm, title_norm).ratio() >= 0.85:
                         matched_ids.add(w["id"])
 
                 workers = [{"id": wid} for wid in list(matched_ids)[:10]]
+
+        context.user_data.pop("flow", None)
 
         if not workers:
             await q.message.reply_text(
