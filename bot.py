@@ -1938,6 +1938,34 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "ignore":
         return
 
+        # ---------- انتخاب شهر از لیست (ثبت آگهی) ----------
+    if data.startswith("pick:adcity:"):
+        idx = int(data.split(":")[2])
+        values = context.user_data.get("last_choices", [])
+        if idx < 0 or idx >= len(values):
+            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
+        chosen_city = values[idx]
+        context.user_data["ad_city"] = chosen_city
+        context.user_data["flow"] = "ad_neighborhood"
+        await q.message.reply_text(
+            f"شهر «{chosen_city}» انتخاب شد.\n\nنام محله را وارد کنید (یا بنویسید «ندارد»):"
+        )
+        return
+
+    # ---------- انتخاب شهر دستی (ثبت آگهی) ----------
+    if data == "adcity_manual":
+        chosen_city = context.user_data.get("ad_city_manual", "").strip()
+        if not chosen_city:
+            return await q.message.reply_text("شهر نامعتبر است؛ دوباره تلاش کن.")
+        # ارسال درخواست ثبت شهر جدید به ادمین (در صورت نبودن در کاتالوگ)
+        await request_catalog_addition(context, uid, "city", chosen_city)
+        context.user_data["ad_city"] = chosen_city
+        context.user_data["flow"] = "ad_neighborhood"
+        await q.message.reply_text(
+            f"شهر «{chosen_city}» ثبت شد.\n\nنام محله را وارد کنید (یا بنویسید «ندارد»):"
+        )
+        return    
+
     if data.startswith("view_ad_photos:"):
         ad_id = int(data.split(":")[1])
         with db_conn() as db:
