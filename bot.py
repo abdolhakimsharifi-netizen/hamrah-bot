@@ -3477,12 +3477,9 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if idx < 0 or idx >= len(values):
             return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen_city = values[idx]
-
-        # ✅ کلید درست: worker_search_specialty (نه worker_specialty)
         specialty = context.user_data.get("worker_search_specialty", "").strip()
 
         with db_conn() as db:
-            # جستجوی دقیق: تطابق کامل تخصص (نه LIKE و نه Fuzzy)
             workers = db.execute(
                 "SELECT DISTINCT u.id FROM users u "
                 "JOIN specialties s ON s.user_id=u.id "
