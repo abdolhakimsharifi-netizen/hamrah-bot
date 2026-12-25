@@ -3390,12 +3390,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("pick:workerspec:"):
         idx = int(data.split(":")[2])
         values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen = values[idx]
-        context.user_data["worker_specialty"] = chosen
+        context.user_data["worker_search_specialty"] = chosen
         context.user_data["flow"] = "worker_search_city"
-        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nلطفاً نام شهر را بنویسید:")        
+        await q.message.reply_text(...)
         return
 
     if data.startswith("pick:jobspec:"):
@@ -3475,61 +3473,37 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if idx < 0 or idx >= len(values):
             return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen_city = values[idx]
-        specialty = context.user_data.get("worker_specialty", "")
+
+        # ✅ کلید درست: worker_search_specialty (نه worker_specialty)
+        specialty = context.user_data.get("worker_search_specialty", "").strip()
 
         with db_conn() as db:
-            # ۱. تطابق مستقیم
+            # جستجوی دقیق: تطابق کامل تخصص (نه LIKE و نه Fuzzy)
             workers = db.execute(
                 "SELECT DISTINCT u.id FROM users u "
                 "JOIN specialties s ON s.user_id=u.id "
                 "WHERE lower(u.city)=lower(?) "
-                "AND lower(s.title) LIKE lower(?) "
+                "AND lower(s.title)=lower(?) "
                 "AND u.name != '' AND u.role = 'worker' "
                 "LIMIT 10",
-                (chosen_city, f"%{specialty}%"),
+                (chosen_city, specialty),
             ).fetchall()
 
-            # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
-            if not workers:
-                # خواندن همه کارگران این شهر
-                all_workers = db.execute(
-                    "SELECT DISTINCT u.id, u.name, s.title FROM users u "
-                    "JOIN specialties s ON s.user_id=u.id "
-                    "WHERE lower(u.city)=lower(?) "
-                    "AND u.name != '' AND u.role = 'worker'",
-                    (chosen_city,),
-                ).fetchall()
+        if not workers:
+            await q.message.reply_text(
+                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
+                reply_markup=main_keyboard(tg_uid),
+            )
+            context.user_data["flow"] = None
+            return
 
-                # پیدا کردن تخصص‌های هم‌خانواده با الگوریتم Fuzzy
-                matched_specialties = catalog_matches("specialties", "", "", specialty, limit=10)
-                matched_set = set(s.lower() for s in matched_specialties)
-                
-                # فیلتر کردن کارگرانی که تخصص آن‌ها با تخصص‌های مشابه همخوانی دارد
-                matched_ids = set()
-                for w in all_workers:
-                    if w["title"] and any(m in w["title"].lower() for m in matched_set):
-                        matched_ids.add(w["id"])
-                
-                workers = [{"id": wid} for wid in list(matched_ids)[:10]]
-                context.user_data.pop("flow", None)
-
-                if not workers:
-                    await q.message.reply_text(
-                        f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
-                        reply_markup=main_keyboard(tg_uid),
-                    )
-                    return
-
-                await q.message.reply_text(
-                    f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
-                )
-
+        await q.message.reply_text(
+            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
+        )
         for w in workers:
-            target_user_id = w["id"]
-            # owner_view=False یعنی دکمه ویرایش پروفایل نمایش داده نشود و به جای منو، راه‌های ارتباطی باشد
-            await send_profile(q.message, target_user_id, owner_view=False)
+            await send_profile(q.message, w["id"], owner_view=False)
 
-        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
+        context.user_data["flow"] = None
         return
     # ---------- تکمیل جریان آگهی استخدام ----------
     if data == "skip_job_contact":
