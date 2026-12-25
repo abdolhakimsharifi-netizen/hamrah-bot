@@ -1931,8 +1931,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
     data = q.data
-    logger.info("=== callback received: data=%s from %s", data, tg_uid)
     tg_uid = q.from_user.id
+    logger.info("=== callback received: data=%s from %s", data, tg_uid)
     user = get_or_create_user(PLATFORM, tg_uid)
     uid = user["id"]
 
@@ -2008,11 +2008,9 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     if data.startswith("view_ad_photos:"):
-        if data.startswith("view_ad_photos:"):
-            logger.info("view_ad_photos called with data=%s", data)
-            ad_id = int(data.split(":")[1])
-            ...    
+        logger.info("view_ad_photos called with data=%s", data)
         ad_id = int(data.split(":")[1])
+        ...    
         with db_conn() as db:
             ad = db.execute(
                 "SELECT a.*, u.name as user_name FROM ads a "
@@ -2610,7 +2608,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "my_profile":
         await send_profile(q.message, uid, owner_view=True)
         return
-    
+
+    if data == "user_ads_menu":
+        await user_ads_menu(update, context)
+        return
     
     if data == "admin_panel":
         await admin_panel(update, context)
