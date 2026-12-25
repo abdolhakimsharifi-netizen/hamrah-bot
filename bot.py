@@ -1952,6 +1952,51 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    if data.startswith("view_ad_photos:"):
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            ad = db.execute(
+                "SELECT a.*, u.name as user_name FROM ads a "
+                "LEFT JOIN users u ON a.user_id=u.id WHERE a.id=?",
+                (ad_id,),
+            ).fetchone()
+            photos = db.execute(
+                "SELECT file_id FROM ad_photos WHERE ad_id=? ORDER BY position",
+                (ad_id,),
+            ).fetchall()
+        if not ad:
+            return await q.message.reply_text("آگهی پیدا نشد.")
+        date_fa = _to_jalali(ad['created_at'])
+        location = ad['city'] + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "")
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"📝 عنوان: {ad['title']}\n"
+            f"📄 توضیحات: {ad['description']}\n"
+            f"📂 دسته: {ad['category']} → {ad['subcategory']}\n"
+            f"💰 قیمت: {ad['price']}\n"
+            f"📍 شهر: {location}\n"
+            f"📞 تماس: {ad['contact_phone'] or '—'}\n"
+            f"✈️ تلگرام: {ad['contact_telegram'] or '—'}\n"
+            f"📅 تاریخ ثبت: {date_fa}"
+        )
+        photo_ids = [p["file_id"] for p in photos]
+        if not photo_ids:
+            await q.message.reply_text(text + "\n\n📷 این آگهی عکسی ندارد.")
+        elif len(photo_ids) == 1:
+            await q.message.reply_photo(photo=photo_ids[0], caption=text)
+        else:
+            from telegram import InputMediaPhoto
+            media_group = [
+                InputMediaPhoto(media=pid, caption=text if i == 0 else "")
+                for i, pid in enumerate(photo_ids)
+            ]
+            try:
+                await q.message.reply_media_group(media=media_group)
+            except Exception as e:
+                logger.warning("media group failed: %s", e)
+                await q.message.reply_photo(photo=photo_ids[0], caption=text)
+        return
+
         # ---------- رد کردن عکس آگهی و رفتن به پیش‌نمایش ----------
     if data == "ad_skip_photo":
         context.user_data["flow"] = "ad_confirm"
