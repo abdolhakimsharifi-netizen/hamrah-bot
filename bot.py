@@ -1983,7 +1983,8 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         target_uid = int(data.split(":")[1])
         with db_conn() as db:
             ads = db.execute(
-                "SELECT a.*, (SELECT COUNT(*) FROM ad_photos p WHERE p.ad_id=a.id) as photos_count "
+                "SELECT a.*, "
+                "(SELECT COUNT(*) FROM ad_photos p WHERE p.ad_id=a.id) as photos_count "
                 "FROM ads a WHERE a.user_id=? ORDER BY a.id DESC",
                 (target_uid,),
             ).fetchall()
@@ -1991,11 +1992,12 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.message.reply_text("این کاربر آگهی ندارد.")
             return
         for ad in ads:
+            location = ad['city'] + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
             text = (
                 f"📢 آگهی #{ad['id']} — وضعیت: {ad['status']}\n"
                 f"📝 {ad['title']}\n"
                 f"📂 {ad['category']} → {ad['subcategory']}\n"
-                f"💰 {ad['price']} | 📍 {ad['city']}" + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "") + "\n"
+                f"💰 {ad['price']} | 📍 {location}\n"
                 f"📄 {ad['description']}\n"
                 f"📞 {ad['contact_phone'] or '—'} | ✈️ {ad['contact_telegram'] or '—'}\n"
                 f"📷 تعداد عکس: {ad['photos_count']}"
@@ -2108,8 +2110,38 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("admin_view_user:"):
         if tg_uid != ADMIN_ID:
             return await q.message.reply_text("⛔ دسترسی ندارید.")
-        user_id = int(data.split(":")[1])
-        await admin_view_user(update, context, user_id)
+        target_uid = int(data.split(":")[1])
+        with db_conn() as db:
+            user = db.execute("SELECT * FROM users WHERE id=?", (target_uid,)).fetchone()
+            specs = [r["title"] for r in db.execute(
+                "SELECT title FROM specialties WHERE user_id=? ORDER BY position", (target_uid,)
+            ).fetchall()]
+            profile_photo = db.execute(
+                "SELECT file_id FROM portfolio WHERE user_id=? AND caption='__profile_photo__' ORDER BY id DESC LIMIT 1",
+                (target_uid,),
+            ).fetchone()
+        if not user:
+            return await q.message.reply_text("کاربر پیدا نشد.")
+        text = (
+            f"👤 پروفایل کاربر #{user['id']}\n\n"
+            f"📝 نام: {user['name'] or '—'}\n"
+            f"🌍 کشور: {user['country'] or '—'}\n"
+            f"📍 شهر: {user['city'] or '—'}\n"
+            f"🧰 دسته: {user['category'] or '—'}\n"
+            f"💼 تخصص‌ها: {'، '.join(specs) if specs else '—'}\n"
+            f"📞 شماره: {user['phone'] or '—'}\n"
+            f"✈️ تلگرام: {user['telegram_username'] or '—'}\n"
+            f"📄 رزومه: {user['resume'] or '—'}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("🖼 نمونه‌کارها", callback_data=f"admin_user_portfolio:{target_uid}"),
+             InlineKeyboardButton("📢 آگهی‌ها", callback_data=f"admin_user_ads:{target_uid}")],
+            [InlineKeyboardButton("✉️ پیام به کاربر", callback_data=f"admin_msg_user:{target_uid}")],
+        ])
+        if profile_photo:
+            await q.message.reply_photo(photo=profile_photo["file_id"], caption=text, reply_markup=kb)
+        else:
+            await q.message.reply_text(text, reply_markup=kb)
         return 
 
     if data.startswith("show_profile_admin:"):
