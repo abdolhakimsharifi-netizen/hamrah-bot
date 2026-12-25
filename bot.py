@@ -2145,7 +2145,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data.startswith("admin_view_ad:"):
-        if data.startswith("admin_view_ad:"):
         logger.info("=== admin_view_ad called: data=%s", data)
         ...
         if tg_uid != ADMIN_ID:
