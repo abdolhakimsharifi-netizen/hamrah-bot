@@ -1952,6 +1952,94 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+        # ---------- رد کردن عکس آگهی و رفتن به پیش‌نمایش ----------
+    if data == "ad_skip_photo":
+        context.user_data["flow"] = "ad_confirm"
+        preview = _ad_preview(context.user_data)
+        keyboard = [
+            [InlineKeyboardButton("✅ تأیید و ثبت آگهی", callback_data="confirm_ad")],
+            [InlineKeyboardButton("❌ لغو", callback_data="cancel_flow")],
+        ]
+        await q.message.reply_text(
+            preview,
+            reply_markup=InlineKeyboardMarkup(keyboard),
+            parse_mode=None,
+        )
+        return
+
+    # ---------- دکمه "افزودن عکس بیشتر" (در صورت وجود) ----------
+    if data == "ad_add_photo":
+        context.user_data["flow"] = "ad_photo"
+        await q.message.reply_text(
+            "📷 لطفاً عکس آگهی را ارسال کنید (حداکثر ۴ عکس):",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("رد کردن و ادامه", callback_data="ad_skip_photo")
+            ]]),
+        )
+        return
+
+    # ---------- تأیید نهایی آگهی ----------
+    if data == "confirm_ad":
+        d = context.user_data
+        ad_title = d.get("ad_title", "")
+        ad_description = d.get("ad_description", "")
+        ad_price = d.get("ad_price", "")
+        ad_city = d.get("ad_city", "")
+        ad_neighborhood = d.get("ad_neighborhood", "")
+        ad_category = d.get("ad_category", "")
+        ad_subcategory = d.get("ad_subcategory", "")
+        ad_phone = d.get("ad_phone", "")
+        ad_telegram = d.get("ad_telegram", "")
+        ad_photos = d.get("ad_photos", [])
+
+        if not ad_title or not ad_description or not ad_city:
+            await q.message.reply_text("❌ اطلاعات آگهی ناقص است. لطفاً دوباره تلاش کنید.")
+            return
+
+        with db_conn() as db:
+            cur = db.execute(
+                "INSERT INTO ads(user_id, category, subcategory, title, description, "
+                "price, city, neighborhood, contact_phone, contact_telegram, status) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?, 'pending')",
+                (uid, ad_category, ad_subcategory, ad_title, ad_description,
+                 ad_price, ad_city, ad_neighborhood, ad_phone, ad_telegram),
+            )
+            ad_id = cur.lastrowid
+            for pos, file_id in enumerate(ad_photos, start=1):
+                db.execute(
+                    "INSERT INTO ad_photos(ad_id, file_id, position) VALUES(?,?,?)",
+                    (ad_id, file_id, pos),
+                )
+
+        # اطلاع به ادمین
+        try:
+            admin_kb = InlineKeyboardMarkup([[
+                InlineKeyboardButton("👁 بررسی آگهی", callback_data=f"admin_view_ad:{ad_id}")
+            ]])
+            await context.bot.send_message(
+                ADMIN_ID,
+                f"📢 آگهی جدید در انتظار تأیید:\n#{ad_id} — {ad_title}",
+                reply_markup=admin_kb,
+            )
+        except Exception:
+            pass
+
+        context.user_data.clear()
+        await q.message.reply_text(
+            "✅ آگهی شما ثبت شد و پس از تأیید اپراتور منتشر می‌شود.",
+            reply_markup=main_keyboard(tg_uid),
+        )
+        return
+
+    # ---------- لغو جریان ----------
+    if data == "cancel_flow":
+        context.user_data.clear()
+        await q.message.reply_text(
+            "❌ عملیات لغو شد.",
+            reply_markup=main_keyboard(tg_uid),
+        )
+        return    
+
     # ---------- انتخاب شهر دستی (ثبت آگهی) ----------
     if data == "adcity_manual":
         chosen_city = context.user_data.get("ad_city_manual", "").strip()
