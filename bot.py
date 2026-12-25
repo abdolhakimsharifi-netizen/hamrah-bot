@@ -1381,10 +1381,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    if flow == "ad_job_specialty_search":
+    if flow == "job_specialty_search":
         query = text[:80]
         context.user_data["job_specialty"] = query
-        context.user_data["flow"] = "ad_job_city"
+        context.user_data["flow"] = "job_city"
         await update.message.reply_text(
             f"تخصص «{query}» ثبت شد.\n\n۴_ آگهی برای کدام شهر است؟ (نام شهر را تایپ کنید)"
         )
@@ -1549,17 +1549,15 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if flow == "job_title":
         context.user_data["job_title"] = text[:120]
         context.user_data["flow"] = "job_description"
-        await q.message.reply_text(
-                "۱_ عنوان آگهی استخدام را بنویسید:\n"
-                "مثلاً: «استخدام جوشکار آرگون»، «استخدام منشی خانم»"
-            )
-
+        await update.message.reply_text(
+            "۲_ شرح کار و شرایط موردنیاز را بنویسید:"
+        )
         return
 
     if flow == "job_description":
         context.user_data["job_description"] = text[:2000]
         context.user_data["flow"] = "job_specialty"
-        await update.message.reply_text("تخصص مورد نیاز را دقیق بنویسید (مثلاً جوشکار آرگون):")
+        await update.message.reply_text("۳_ تخصص مورد نیاز را دقیق بنویسید (مثلاً جوشکار آرگون):")
         return
 
     if flow == "job_specialty":
@@ -1579,15 +1577,20 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return 
         
-    if flow == "job_specialty_search":
+    if flow == "job_specialty":
         query = text[:80]
-        context.user_data["job_specialty"] = query
-        context.user_data["flow"] = "job_city"
-        await update.message.reply_text(
-            f"تخصص «{query}» به صورت دستی ثبت شد.\n\nآگهی برای کدام شهر است؟ (نام شهر را تایپ کنید)"
-        )
-        # 👇 جایگزین کد قبلی ارسال به ادمین
+        matches = catalog_matches("specialties", "", "عمومی", query)
+        if query not in matches:
+            matches.insert(0, query)
+        context.user_data["last_choices"] = matches
+        context.user_data["flow"] = "job_specialty_search"
+        
         await request_catalog_addition(context, uid, "specialty", query, category="عمومی")
+        
+        await update.message.reply_text(
+            "۳_ تخصص مورد نیاز را از فهرست زیر انتخاب کنید یا بنویسید:",
+            reply_markup=choices_keyboard("jobspec", matches),
+        )
         return
 
     if flow == "job_city":
@@ -1603,11 +1606,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["last_choices"] = matches
         context.user_data["flow"] = "job_city_search"
         
-        # 👇 اضافه شد: ارسال به ادمین اگر شهر جدید باشد
-        await request_catalog_addition(context, uid, "city", query)
-        
         await update.message.reply_text(
-            "لطفاً شهر مورد نظر را انتخاب کنید:",
+            "۴_ لطفاً شهر مورد نظر را انتخاب کنید:",
             reply_markup=choices_keyboard("jobcity", matches),
         )
         return
@@ -1617,22 +1617,9 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["job_city"] = query
         context.user_data["flow"] = "job_count"
         await update.message.reply_text(
-            f"شهر «{query}» به صورت دستی ثبت شد.\n\nچند نفر نیروی کار نیاز داری؟ فقط عدد بنویسید:"
+            f"شهر «{query}» ثبت شد.\n\n۵_ چند نفر نیروی کار نیاز داری؟ فقط عدد بنویسید:"
         )
-        # 👇 جایگزین کد قبلی ارسال به ادمین
         await request_catalog_addition(context, uid, "city", query)
-        return
-    if flow == "job_count":
-        try:
-            count = int(text)
-            if not 1 <= count <= 1000:
-                raise ValueError
-        except ValueError:
-            await update.message.reply_text("لطفاً یک عدد بین ۱ تا ۱۰۰۰ وارد کن.")
-            return
-        context.user_data["job_count"] = count
-        context.user_data["flow"] = "job_cooperation"
-        await update.message.reply_text("نوع همکاری چیست؟ روزمزد، پروژه‌ای یا دائمی؟")
         return
 
     if flow == "job_cooperation":
