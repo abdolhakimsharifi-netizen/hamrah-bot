@@ -2044,6 +2044,44 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.message.reply_text(text, reply_markup=kb)
         return    
 
+        # ---------- انتخاب دسته‌بندی آگهی ----------
+    if data.startswith("adcat:"):
+        idx = int(data.split(":")[1])
+        if idx < 0 or idx >= len(AD_CATEGORIES):
+            return await q.message.reply_text("دسته‌بندی نامعتبر است.")
+        category = AD_CATEGORIES[idx]
+        context.user_data["ad_category"] = category
+        context.user_data["flow"] = "ad_subcategory"
+        await q.message.reply_text(
+            f"دسته «{category}» انتخاب شد.\n\nزیردسته را انتخاب کنید:",
+            reply_markup=ad_subcategory_keyboard(category),
+        )
+        return
+
+    # ---------- انتخاب زیردسته آگهی ----------
+    if data.startswith("adsub:"):
+        idx = int(data.split(":")[1])
+        category = context.user_data.get("ad_category", "")
+        subcats = AD_SUBCATEGORIES.get(category, [])
+        if idx < 0 or idx >= len(subcats):
+            return await q.message.reply_text("زیردسته نامعتبر است.")
+        subcategory = subcats[idx]
+        context.user_data["ad_subcategory"] = subcategory
+        context.user_data["flow"] = "ad_title"
+        await q.message.reply_text(
+            f"زیردسته «{subcategory}» انتخاب شد.\n\nعنوان آگهی را وارد کنید:"
+        )
+        return
+
+    # ---------- بازگشت به دسته‌بندی‌ها ----------
+    if data == "back_to_ad_categories":
+        context.user_data["flow"] = "ad_category"
+        await q.message.reply_text(
+            "دسته‌بندی آگهی را انتخاب کنید:",
+            reply_markup=ad_category_keyboard(),
+        )
+        return
+
     if data.startswith("admin_user_portfolio:"):
         if tg_uid != ADMIN_ID:
             return await q.message.reply_text("⛔ دسترسی ندارید.")
