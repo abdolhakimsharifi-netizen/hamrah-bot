@@ -2010,7 +2010,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("view_ad_photos:"):
         logger.info("view_ad_photos called with data=%s", data)
         ad_id = int(data.split(":")[1])
-        ...    
         with db_conn() as db:
             ad = db.execute(
                 "SELECT a.*, u.name as user_name FROM ads a "
@@ -2042,13 +2041,11 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         if len(photo_ids) == 1:
             try:
-                logger.info("=== view_ad_photos photo_ids=%s", photo_ids)
                 await q.message.reply_photo(photo=photo_ids[0], caption=text)
             except Exception as e:
                 logger.error("reply_photo failed: %s", e)
                 await q.message.reply_text(text + "\n\n⚠️ عکس قابل نمایش نیست.")
             return
-        # بیش از یک عکس: اول عکس اول را با متن بفرست، سپس بقیه را
         try:
             await q.message.reply_photo(photo=photo_ids[0], caption=text)
         except Exception as e:
