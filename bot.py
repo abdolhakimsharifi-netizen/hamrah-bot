@@ -1419,7 +1419,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await request_catalog_addition(context, uid, "city", query)
         return
 
-    if flow == "job_count":
+    if flow == "ad_job_count":
         try:
             count = int(text)
             if not 1 <= count <= 1000:
@@ -1428,10 +1428,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("لطفاً یک عدد بین ۱ تا ۱۰۰۰ وارد کن.")
             return
         context.user_data["job_count"] = count
-        context.user_data["flow"] = "job_cooperation"
+        context.user_data["flow"] = "ad_job_cooperation"
         await update.message.reply_text("۶_ نوع همکاری چیست؟ روزمزد، پروژه‌ای یا دائمی؟")
         return
-        
+
     if flow == "ad_job_cooperation":
         context.user_data["job_cooperation"] = text[:50]
         context.user_data["flow"] = "ad_job_wage"
@@ -1440,7 +1440,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if flow == "ad_job_wage":
         context.user_data["job_wage"] = text[:100]
-        context.user_data["flow"] = "job_contact"
+        context.user_data["flow"] = "ad_job_contact"
         user_phone = user["phone"] if user and user["phone"] else ""
         buttons = [[InlineKeyboardButton("مایل نیستم", callback_data="skip_job_contact")]]
         if user_phone:
@@ -1772,24 +1772,23 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if flow == "worker_search_city_confirm":
+        query = text[:80]
+        matches = (
+            catalog_matches("cities", "ایران", "", query)
+            + catalog_matches("cities", "افغانستان", "", query)
+        )
+        seen = set()
+        matches = [m for m in matches if not (m in seen or seen.add(m))]
+        if query not in matches:
+            matches.insert(0, query)
+        context.user_data["last_choices"] = matches
+        context.user_data["worker_search_city"] = query
+        context.user_data["flow"] = "worker_search_specialty"
         await update.message.reply_text(
-            "لطفاً از لیست شهرهای بالا، شهر مورد نظر را انتخاب کنید:"
+            f"شهر «{query}» ثبت شد.\n\nحالا تخصص موردنظرت را بنویس یا از فهرست انتخاب کن:",
+            reply_markup=choices_keyboard("workerspec", matches[:8]) if matches else None,
         )
         return
-
-    if flow == "worker_search_city_confirm":
-        # این بلوک وقتی اجرا می‌شود که کاربر شهر را تایپ کند (نه از لیست انتخاب کند)
-        # فقط پیام راهنما می‌فرستیم و flow را نگه می‌داریم
-        await update.message.reply_text(
-            "لطفاً از لیست شهرهای بالا، شهر مورد نظر را انتخاب کنید:"
-        )
-        return
-
-    if flow == "worker_search_city_confirm":
-        await update.message.reply_text(
-            "لطفاً از لیست شهرهای بالا، شهر مورد نظر را انتخاب کنید:"
-        )
-        return    
 
     # ==========================================
     # ۷. نمونه‌کار
@@ -1898,42 +1897,6 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "ignore":
         return
-
-    if data.startswith("pick:workersearchcity:"):
-        idx = int(data.split(":")[2])
-        values = context.user_data.get("last_choices", [])
-        if idx < 0 or idx >= len(values):
-            return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
-        chosen_city = values[idx]
-        specialty = context.user_data.get("worker_search_specialty", "").strip()
-
-        with db_conn() as db:
-            workers = db.execute(
-                "SELECT DISTINCT u.id FROM users u "
-                "JOIN specialties s ON s.user_id=u.id "
-                "WHERE lower(u.city)=lower(?) "
-                "AND lower(s.title)=lower(?) "
-                "AND u.name != '' AND u.role = 'worker' "
-                "LIMIT 10",
-                (chosen_city, specialty),
-            ).fetchall()
-
-        if not workers:
-            await q.message.reply_text(
-                f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
-                reply_markup=main_keyboard(tg_uid),
-            )
-            context.user_data["flow"] = None
-            return
-
-        await q.message.reply_text(
-            f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
-        )
-        for w in workers:
-            await send_profile(q.message, w["id"], owner_view=False)
-
-        context.user_data["flow"] = None
-        return        
 
     if data.startswith("admin_view_user:"):
         if tg_uid != ADMIN_ID:
@@ -3449,11 +3412,9 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if idx < 0 or idx >= len(values):
             return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen = values[idx]
-        context.user_data["worker_search_specialty"] = chosen
+        context.user_data["worker_specialty"] = chosen
         context.user_data["flow"] = "worker_search_city"
-        await q.message.reply_text(
-            f"تخصص «{chosen}» انتخاب شد.\n\nنام شهر محل سکونت خود را بنویسید:"
-        )
+        await q.message.reply_text(f"تخصص «{chosen}» انتخاب شد.\n\nلطفاً نام شهر را بنویسید:")        
         return
 
     if data.startswith("pick:jobspec:"):
@@ -3533,34 +3494,59 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if idx < 0 or idx >= len(values):
             return await q.message.reply_text("این گزینه منقضی شده؛ دوباره تلاش کن.")
         chosen_city = values[idx]
-        specialty = context.user_data.get("worker_search_specialty", "").strip()
+        specialty = context.user_data.get("worker_specialty", "")
+
+        # پاک کردن flow در همان ابتدا تا هر پیام بعدی کاربر باعث اجرای دوباره نشود
+        context.user_data.pop("flow", None)
 
         with db_conn() as db:
+            # ۱. تطابق مستقیم
             workers = db.execute(
                 "SELECT DISTINCT u.id FROM users u "
                 "JOIN specialties s ON s.user_id=u.id "
                 "WHERE lower(u.city)=lower(?) "
-                "AND lower(s.title)=lower(?) "
+                "AND lower(s.title) LIKE lower(?) "
                 "AND u.name != '' AND u.role = 'worker' "
                 "LIMIT 10",
-                (chosen_city, specialty),
+                (chosen_city, f"%{specialty}%"),
             ).fetchall()
+
+            # ۲. اگر تطابق مستقیم پیدا نشد، از جستجوی هوشمند (هم‌خانواده) استفاده کن
+            if not workers:
+                all_workers = db.execute(
+                    "SELECT DISTINCT u.id, u.name, s.title FROM users u "
+                    "JOIN specialties s ON s.user_id=u.id "
+                    "WHERE lower(u.city)=lower(?) "
+                    "AND u.name != '' AND u.role = 'worker'",
+                    (chosen_city,),
+                ).fetchall()
+
+                matched_specialties = catalog_matches("specialties", "", "", specialty, limit=10)
+                matched_set = set(s.lower() for s in matched_specialties)
+
+                matched_ids = set()
+                for w in all_workers:
+                    if w["title"] and any(m in w["title"].lower() for m in matched_set):
+                        matched_ids.add(w["id"])
+
+                workers = [{"id": wid} for wid in list(matched_ids)[:10]]
 
         if not workers:
             await q.message.reply_text(
                 f"کاربری با تخصص «{specialty}» در «{chosen_city}» پیدا نشد.",
                 reply_markup=main_keyboard(tg_uid),
             )
-            context.user_data["flow"] = None
             return
 
         await q.message.reply_text(
             f"🔎 {len(workers)} نیروی کار با تخصص «{specialty}» در «{chosen_city}» پیدا شد:"
         )
-        for w in workers:
-            await send_profile(q.message, w["id"], owner_view=False)
 
-        context.user_data["flow"] = None
+        for w in workers:
+            target_user_id = w["id"]
+            await send_profile(q.message, target_user_id, owner_view=False)
+
+        await q.message.reply_text("پایان نتایج.", reply_markup=main_keyboard(tg_uid))
         return
     # ---------- تکمیل جریان آگهی استخدام ----------
     if data == "skip_job_contact":
