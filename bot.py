@@ -1931,6 +1931,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
     data = q.data
+    logger.info("=== callback received: data=%s from %s", data, tg_uid)
     tg_uid = q.from_user.id
     user = get_or_create_user(PLATFORM, tg_uid)
     uid = user["id"]
@@ -1951,8 +1952,12 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"شهر «{chosen_city}» انتخاب شد.\n\nنام محله را وارد کنید (یا بنویسید «ندارد»):"
         )
         return
-
+    
     if data.startswith("view_ad_photos:"):
+        if data.startswith("view_ad_photos:"):
+            logger.info("view_ad_photos called with data=%s", data)
+            ad_id = int(data.split(":")[1])
+            ...    
         ad_id = int(data.split(":")[1])
         with db_conn() as db:
             ad = db.execute(
@@ -1985,6 +1990,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         if len(photo_ids) == 1:
             try:
+                logger.info("=== view_ad_photos photo_ids=%s", photo_ids)
                 await q.message.reply_photo(photo=photo_ids[0], caption=text)
             except Exception as e:
                 logger.error("reply_photo failed: %s", e)
@@ -2139,6 +2145,9 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data.startswith("admin_view_ad:"):
+        if data.startswith("admin_view_ad:"):
+        logger.info("=== admin_view_ad called: data=%s", data)
+        ...
         if tg_uid != ADMIN_ID:
             return await q.message.reply_text("⛔ دسترسی ندارید.")
         ad_id = int(data.split(":")[1])
