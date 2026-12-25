@@ -1419,7 +1419,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await request_catalog_addition(context, uid, "city", query)
         return
 
-    if flow == "ad_job_count":
+    if flow == "job_count":
         try:
             count = int(text)
             if not 1 <= count <= 1000:
