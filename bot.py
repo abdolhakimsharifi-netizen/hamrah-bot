@@ -1652,6 +1652,19 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await request_catalog_addition(context, uid, "city", query)
         return
 
+    if flow == "job_count":
+        try:
+            count = int(text)
+            if not 1 <= count <= 1000:
+                raise ValueError
+        except ValueError:
+            await update.message.reply_text("لطفاً یک عدد بین ۱ تا ۱۰۰۰ وارد کن.")
+            return
+        context.user_data["job_count"] = count
+        context.user_data["flow"] = "job_cooperation"
+        await update.message.reply_text("۶_ نوع همکاری چیست؟ روزمزد، پروژه‌ای یا دائمی؟")
+        return    
+
     if flow == "job_cooperation":
         context.user_data["job_cooperation"] = text[:50]
         context.user_data["flow"] = "job_wage"
@@ -1993,6 +2006,41 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ])
             await q.message.reply_text(text, reply_markup=kb)
         return
+
+    if data.startswith("admin_view_ad:"):
+        if tg_uid != ADMIN_ID:
+            return await q.message.reply_text("⛔ دسترسی ندارید.")
+        ad_id = int(data.split(":")[1])
+        with db_conn() as db:
+            ad = db.execute(
+                "SELECT a.*, u.name as user_name, "
+                "(SELECT COUNT(*) FROM ad_photos p WHERE p.ad_id=a.id) as photos_count "
+                "FROM ads a LEFT JOIN users u ON a.user_id=u.id WHERE a.id=?",
+                (ad_id,),
+            ).fetchone()
+        if not ad:
+            return await q.message.reply_text("آگهی پیدا نشد.")
+        location = ad['city'] + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
+        text = (
+            f"📢 آگهی #{ad['id']}\n"
+            f"👤 ثبت‌کننده: {ad['user_name'] or '—'}\n"
+            f"📂 {ad['category']} → {ad['subcategory']}\n"
+            f"📝 عنوان: {ad['title']}\n"
+            f"📄 توضیحات: {ad['description']}\n"
+            f"📍 {location}\n"
+            f"💰 {ad['price']}\n"
+            f"📞 {ad['contact_phone'] or '—'} | ✈️ {ad['contact_telegram'] or '—'}\n"
+            f"📷 تعداد عکس: {ad['photos_count']}\n"
+            f"🗓 {_to_jalali(ad['created_at'])}"
+        )
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("🖼 تصاویر", callback_data=f"view_ad_photos:{ad['id']}"),
+             InlineKeyboardButton("✅ تأیید", callback_data=f"admin_approve_ad:{ad['id']}")],
+            [InlineKeyboardButton("❌ رد", callback_data=f"admin_reject_ad:{ad['id']}"),
+             InlineKeyboardButton("🗑 حذف کامل", callback_data=f"admin_delete_ad:{ad['id']}")],
+        ])
+        await q.message.reply_text(text, reply_markup=kb)
+        return    
 
     if data.startswith("admin_user_portfolio:"):
         if tg_uid != ADMIN_ID:
