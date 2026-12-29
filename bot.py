@@ -2004,6 +2004,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     
+    
     if data.startswith("view_ad_photos:"):
         logger.info("view_ad_photos called with data=%s", data)
         ad_id = int(data.split(":")[1])
@@ -2023,17 +2024,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         date_fa = _to_jalali(ad['created_at'])
         location = ad['city'] + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
 
-        # --- caption کوتاه برای عکس (حداکثر ۱۰۲۴ کاراکتر) ---
-        short_caption = (
-            f"📢 آگهی #{ad['id']}\n"
-            f"📝 {ad['title']}\n"
-            f"📂 {ad['category']} → {ad['subcategory']}\n"
-            f"💰 {ad['price']} | 📍 {location}"
-        )
-        if len(short_caption) > 1000:
-            short_caption = short_caption[:1000] + "…"
-
-        # --- متن کامل برای پیام متنی ---
+        # --- متن کامل توضیحات (برای پیام متنی جداگانه) ---
         full_text = (
             f"📢 آگهی #{ad['id']}\n"
             f"📝 عنوان: {ad['title']}\n"
@@ -2050,34 +2041,30 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         photo_ids = [p["file_id"] for p in photos]
 
-        if not photo_ids:
-            await q.message.reply_text(full_text + "\n\n📷 این آگهی عکسی ندارد.")
-            return
+        # --- ۱) ارسال عکس‌ها به صورت موزاییکی (آلبوم) در یک پیام ---
+        if photo_ids:
+            try:
+                if len(photo_ids) == 1:
+                    await q.message.reply_photo(photo=photo_ids[0])
+                else:
+                    # تلگرام در هر آلبوم حداکثر ۱۰ عکس می‌پذیرد
+                    for start in range(0, len(photo_ids), 10):
+                        photo_chunk = photo_ids[start:start + 10]
+                        if len(photo_chunk) == 1:
+                            await q.message.reply_photo(photo=photo_chunk[0])
+                        else:
+                            media = [InputMediaPhoto(media=pid) for pid in photo_chunk]
+                            await q.message.reply_media_group(media=media)
+            except Exception as e:
+                logger.error("send ad photo album failed: %s", e)
+                for pid in photo_ids:
+                    try:
+                        await q.message.reply_photo(photo=pid)
+                    except Exception as fallback_error:
+                        logger.error("fallback reply_photo failed: %s", fallback_error)
+                        break
 
-        # ارسال عکس‌ها به‌صورت آلبوم؛ لمس هر عکس آن را جداگانه بزرگ می‌کند.
-        try:
-            if len(photo_ids) == 1:
-                await q.message.reply_photo(photo=photo_ids[0])
-            else:
-                # تلگرام در هر آلبوم حداکثر ۱۰ عکس می‌پذیرد.
-                for start in range(0, len(photo_ids), 10):
-                    photo_chunk = photo_ids[start:start + 10]
-                    if len(photo_chunk) == 1:
-                        await q.message.reply_photo(photo=photo_chunk[0])
-                    else:
-                        media = [InputMediaPhoto(media=pid) for pid in photo_chunk]
-                        await q.message.reply_media_group(media=media)
-        except Exception as e:
-            logger.error("send ad photo album failed: %s", e)
-            # fallback: ارسال عکس‌ها به‌صورت جداگانه
-            for pid in photo_ids:
-                try:
-                    await q.message.reply_photo(photo=pid)
-                except Exception as fallback_error:
-                    logger.error("fallback reply_photo failed: %s", fallback_error)
-                    break
-
-        # ارسال متن کامل (تا کاربر جزئیات کامل را ببیند)
+        # --- ۲) ارسال توضیحات در یک پیام متنی جداگانه ---
         try:
             await q.message.reply_text(full_text)
         except Exception as e:
