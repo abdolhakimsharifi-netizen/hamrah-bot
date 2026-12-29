@@ -2021,7 +2021,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return await q.message.reply_text("آگهی پیدا نشد.")
 
         date_fa = _to_jalali(ad['created_at'])
-        location = ad['city'] + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "")
+        location = ad['city'] + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
 
         # --- caption کوتاه برای عکس (حداکثر ۱۰۲۴ کاراکتر) ---
         short_caption = (
