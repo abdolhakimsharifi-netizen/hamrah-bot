@@ -2020,10 +2020,10 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not ad:
             return await q.message.reply_text("آگهی پیدا نشد.")
 
+        chat_id = q.message.chat_id
         date_fa = _to_jalali(ad['created_at'])
         location = ad['city'] + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
 
-        # --- متن کامل آگهی؛ همیشه جدا از تصاویر ارسال می‌شود ---
         full_text = (
             f"📢 آگهی #{ad['id']}\n"
             f"📝 عنوان: {ad['title']}\n"
@@ -2038,33 +2038,34 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if len(full_text) > 4000:
             full_text = full_text[:4000] + "\n…"
 
-        photo_ids = [p["file_id"] for p in photos if p["file_id"]]
+        photo_ids = [p["file_id"] for p in photos]
 
-        if not photo_ids:
-            await q.message.reply_text(full_text + "\n\n📷 این آگهی عکسی ندارد.")
-            return
-
-        # عکس‌ها بدون کپشن و در قالب آلبوم موزاییکی ارسال می‌شوند.
-        # محدودیت تلگرام برای هر آلبوم ۲ تا ۱۰ عکس است.
-        for start_index in range(0, len(photo_ids), 10):
-            photo_chunk = photo_ids[start_index:start_index + 10]
+        if photo_ids:
             try:
-                if len(photo_chunk) == 1:
-                    await q.message.reply_photo(photo=photo_chunk[0])
+                if len(photo_ids) == 1:
+                    await context.bot.send_photo(chat_id=chat_id, photo=photo_ids[0])
                 else:
-                    media_group = [InputMediaPhoto(media=photo_id) for photo_id in photo_chunk]
-                    await q.message.reply_media_group(media=media_group)
-            except Exception:
-                logger.exception("ارسال آلبوم تصاویر آگهی %s ناموفق بود", ad_id)
-                # در صورت نپذیرفتن آلبوم توسط تلگرام، همان تصاویر این بخش جداگانه ارسال می‌شوند.
-                for photo_id in photo_chunk:
+                    for start in range(0, len(photo_ids), 10):
+                        chunk = photo_ids[start:start + 10]
+                        if len(chunk) == 1:
+                            await context.bot.send_photo(chat_id=chat_id, photo=chunk[0])
+                        else:
+                            media = [InputMediaPhoto(media=pid) for pid in chunk]
+                            await context.bot.send_media_group(chat_id=chat_id, media=media)
+            except Exception as e:
+                logger.error("send ad album failed: %s", e)
+                for pid in photo_ids:
                     try:
-                        await q.message.reply_photo(photo=photo_id)
-                    except Exception:
-                        logger.exception("ارسال تصویر آگهی %s ناموفق بود", ad_id)
+                        await context.bot.send_photo(chat_id=chat_id, photo=pid)
+                    except Exception as fe:
+                        logger.error("fallback send_photo failed: %s", fe)
+                        break
 
-        # توضیحات کامل در پیام جداگانه و بعد از تصاویر ارسال می‌شود.
-        await q.message.reply_text(full_text)
+        try:
+            await context.bot.send_message(chat_id=chat_id, text=full_text)
+        except Exception as e:
+            logger.error("send full text failed: %s", e)
+
         return
             # ---------- رد کردن عکس آگهی و رفتن به پیش‌نمایش ----------
     if data == "ad_skip_photo":
