@@ -2021,7 +2021,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return await q.message.reply_text("آگهی پیدا نشد.")
 
         date_fa = _to_jalali(ad['created_at'])
-        location = ad['city'] + (f" - {ad['neighborhood']}" if ad['neighborhood'] else "")
+        location = ad['city'] + (f" - {ad['neighborhood']}" if ad.get('neighborhood') else "")
 
         # --- caption کوتاه برای عکس (حداکثر ۱۰۲۴ کاراکتر) ---
         short_caption = (
@@ -2056,7 +2056,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         # ارسال عکس اول با caption کوتاه
         try:
-            await q.message.reply_photo(photo=photo_ids[0], caption=short_caption)
+            await q.message.reply_photo(photo=photo_ids[0])
         except Exception as e:
             logger.error("reply_photo failed: %s", e)
             # fallback: فقط متن
