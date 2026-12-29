@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 from telegram.ext import (
     Application, CommandHandler, MessageHandler, CallbackQueryHandler,
     ContextTypes, filters
@@ -2054,22 +2054,28 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.message.reply_text(full_text + "\n\n📷 این آگهی عکسی ندارد.")
             return
 
-        # ارسال عکس اول با caption کوتاه
+        # ارسال عکس‌ها به‌صورت آلبوم؛ لمس هر عکس آن را جداگانه بزرگ می‌کند.
         try:
-            await q.message.reply_photo(photo=photo_ids[0])
+            if len(photo_ids) == 1:
+                await q.message.reply_photo(photo=photo_ids[0])
+            else:
+                # تلگرام در هر آلبوم حداکثر ۱۰ عکس می‌پذیرد.
+                for start in range(0, len(photo_ids), 10):
+                    photo_chunk = photo_ids[start:start + 10]
+                    if len(photo_chunk) == 1:
+                        await q.message.reply_photo(photo=photo_chunk[0])
+                    else:
+                        media = [InputMediaPhoto(media=pid) for pid in photo_chunk]
+                        await q.message.reply_media_group(media=media)
         except Exception as e:
-            logger.error("reply_photo failed: %s", e)
-            # fallback: فقط متن
-            await q.message.reply_text(full_text)
-            return
-
-        # ارسال بقیه عکس‌ها بدون caption
-        for pid in photo_ids[1:]:
-            try:
-                await q.message.reply_photo(photo=pid)
-            except Exception as e:
-                logger.error("reply_photo rest failed: %s", e)
-                break
+            logger.error("send ad photo album failed: %s", e)
+            # fallback: ارسال عکس‌ها به‌صورت جداگانه
+            for pid in photo_ids:
+                try:
+                    await q.message.reply_photo(photo=pid)
+                except Exception as fallback_error:
+                    logger.error("fallback reply_photo failed: %s", fallback_error)
+                    break
 
         # ارسال متن کامل (تا کاربر جزئیات کامل را ببیند)
         try:
