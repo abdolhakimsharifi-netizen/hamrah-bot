@@ -2041,7 +2041,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         photo_ids = [p["file_id"] for p in photos]
 
-        # --- ۱) آلبوم موزاییکی در یک پیام (بدون reply) ---
+        # ۱) همه عکس‌ها در یک آلبوم (موزاییکی)
         if photo_ids:
             try:
                 if len(photo_ids) == 1:
@@ -2063,7 +2063,7 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         logger.error("fallback send_photo failed: %s", fe)
                         break
 
-        # --- ۲) توضیحات در یک پیام متنی جدا ---
+        # ۲) توضیحات در یک پیام متنی جدا
         try:
             await context.bot.send_message(chat_id=chat_id, text=full_text)
         except Exception as e:
